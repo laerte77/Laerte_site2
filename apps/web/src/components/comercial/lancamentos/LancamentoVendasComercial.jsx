@@ -27,7 +27,7 @@ export default function LancamentoVendasComercial(){
  const{user}=useAuth(),{toast}=useToast();
  const[clientes,setClientes]=useState([]),[produtos,setProdutos]=useState([]),[vendas,setVendas]=useState([]),[custos,setCustos]=useState({});
  const[modalOpen,setModalOpen]=useState(false),[editId,setEditId]=useState(null),[editVenda,setEditVenda]=useState(null);
- const[dataVenda,setDataVenda]=useState(hoje()),[clienteId,setClienteId]=useState(''),[forma,setForma]=useState('PIX'),[observacoes,setObservacoes]=useState('');
+ const[dataVenda,setDataVenda]=useState(hoje),[clienteId,setClienteId]=useState(''),[forma,setForma]=useState('PIX'),[observacoes,setObservacoes]=useState('');
  const[itens,setItens]=useState([newItem()]),[statusPagamento,setStatusPagamento]=useState('pendente'),[valorPago,setValorPago]=useState('0.00');
  const[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[deleting,setDeleting]=useState(false);
  const[filters,setFilters]=useState(INITIAL),[aplicados,setAplicados]=useState(INITIAL);
@@ -35,32 +35,51 @@ export default function LancamentoVendasComercial(){
  const setFiltro=(k,v)=>setFilters(old=>({...old,[k]:v}));
 
  const carregar=useCallback(async()=>{
-  if(!user){setLoading(false);return}
+  if(!user){setClientes([]);setProdutos([]);setVendas([]);setCustos({});setLoading(false);return}
   setLoading(true);
   try{
-   const[c,p,co]=await Promise.all([
+   const[c,p]=await Promise.all([
     supabase.from('comercial_clientes').select('id,nome,ativo').eq('user_id',user.id).order('nome'),
-    supabase.from('comercial_produtos').select('id,nome,codigo,unidade,ativo').eq('user_id',user.id).order('nome'),
-    supabase.from('comercial_compras_custos').select('produto_id,custo_unitario,data_compra,created_at,status').eq('user_id',user.id).neq('status','cancelado').order('data_compra',{ascending:false}).order('created_at',{ascending:false}).limit(5000)
+    supabase.from('comercial_produtos').select('id,nome,codigo,unidade,ativo').eq('user_id',user.id).order('nome')
    ]);
-   if(c.error||p.error||co.error)throw c.error||p.error||co.error;
+   if(c.error||p.error)throw c.error||p.error;
 
-   let todas=[],inicio=0,lote=1000;
+   let todasCompras=[],inicioCustos=0,loteCustos=1000;
+   while(true){
+    const{data,error}=await supabase.from('comercial_compras_custos')
+     .select('produto_id,custo_unitario,data_compra,created_at,status')
+     .eq('user_id',user.id)
+     .neq('status','cancelado')
+     .order('data_compra',{ascending:false})
+     .order('created_at',{ascending:false})
+     .range(inicioCustos,inicioCustos+loteCustos-1);
+    if(error)throw error;
+    todasCompras=[...todasCompras,...(data||[])];
+    if(!data||data.length<loteCustos)break;
+    inicioCustos+=loteCustos;
+   }
+
+   let todasVendas=[],inicioVendas=0,loteVendas=1000;
    while(true){
     const{data,error}=await supabase.from('comercial_vendas')
      .select('id,data_venda,status,forma_pagamento,observacoes,valor_total,valor_recebido,data_recebimento,cliente_id,comercial_venda_itens(id,descricao,quantidade,valor_unitario,subtotal,produto_id,custo_unitario_aplicado)')
-     .eq('user_id',user.id).order('data_venda',{ascending:false}).range(inicio,inicio+lote-1);
+     .eq('user_id',user.id)
+     .order('data_venda',{ascending:false})
+     .range(inicioVendas,inicioVendas+loteVendas-1);
     if(error)throw error;
-    todas=[...todas,...(data||[])];
-    if(!data||data.length<lote)break;
-    inicio+=lote;
+    todasVendas=[...todasVendas,...(data||[])];
+    if(!data||data.length<loteVendas)break;
+    inicioVendas+=loteVendas;
    }
 
    const mapa={};
-   (co.data||[]).forEach(r=>{if(mapa[r.produto_id]===undefined)mapa[r.produto_id]=Number(r.custo_unitario)});
+   todasCompras.forEach(r=>{
+    if(mapa[r.produto_id]===undefined)mapa[r.produto_id]=Number(r.custo_unitario);
+   });
+
    setClientes(c.data||[]);
    setProdutos(p.data||[]);
-   setVendas(todas);
+   setVendas(todasVendas);
    setCustos(mapa);
   }catch(error){
    toast({title:'Erro ao carregar vendas e custos',description:error.message,variant:'destructive'});
@@ -269,14 +288,22 @@ export default function LancamentoVendasComercial(){
   XLSX.utils.book_append_sheet(wb,ws,'Vendas');
   XLSX.writeFile(wb,'lancamentos_vendas.xlsx');
  };
+
  const exportarPDF=()=>{
   if(!dadosExportacao.length)return toast({title:'Nenhuma venda para exportar',variant:'destructive'});
   const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
   doc.setFontSize(16);doc.text('LANÇAMENTOS DE VENDAS',14,16);
   doc.setFontSize(9);doc.text(`Registros: ${vendasFiltradas.length} | Total: ${money(totalFiltrado)} | Pago: ${money(pagoFiltrado)} | Restante: ${money(restanteFiltrado)}`,14,23);
-  autoTable(doc,{startY:29,head:[['Data','Cliente','Itens','Pagamento','Total','Pago','Restante','Situação']],body:dadosExportacao.map(r=>[r.Data,r.Cliente,r.Itens,money(r.Total),money(r.Pago),money(r.Restante),r.Pagamento,r.Situação]),styles:{fontSize:7,cellPadding:2,overflow:'linebreak'},headStyles:{fillColor:[30,45,32],textColor:[255,255,255]}});
+  autoTable(doc,{
+   startY:29,
+   head:[['Data','Cliente','Itens','Pagamento','Total','Pago','Restante','Situação']],
+   body:dadosExportacao.map(r=>[r.Data,r.Cliente,r.Itens,r.Pagamento,money(r.Total),money(r.Pago),money(r.Restante),r.Situação]),
+   styles:{fontSize:7,cellPadding:2,overflow:'linebreak'},
+   headStyles:{fillColor:[30,45,32],textColor:[255,255,255]}
+  });
   doc.save('lancamentos_vendas.pdf');
  };
+
  const imprimir=()=>{
   if(!dadosExportacao.length)return toast({title:'Nenhuma venda para imprimir',variant:'destructive'});
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
@@ -286,6 +313,7 @@ export default function LancamentoVendasComercial(){
   win.document.write(`<html><head><title>Lançamentos de Vendas</title><style>body{font-family:Arial;padding:20px;color:#222}table{width:100%;border-collapse:collapse;font-size:10px}th,td{border:1px solid #ccc;padding:7px;text-align:left}th{background:#eee}h1{font-size:20px}</style></head><body><h1>Lançamentos de Vendas</h1><p>Registros: ${vendasFiltradas.length} | Total: ${esc(money(totalFiltrado))} | Pago: ${esc(money(pagoFiltrado))} | Restante: ${esc(money(restanteFiltrado))}</p><table><thead><tr><th>Data</th><th>Cliente</th><th>Itens</th><th>Pagamento</th><th>Total</th><th>Pago</th><th>Restante</th><th>Situação</th></tr></thead><tbody>${linhas}</tbody></table><script>window.onload=function(){window.print()}</script></body></html>`);
   win.document.close();
  };
+
  const aplicarFiltros=()=>{
   if(filters.inicio&&filters.fim&&filters.inicio>filters.fim)return toast({title:'Período inválido',description:'A data inicial não pode ser posterior à data final.',variant:'destructive'});
   setAplicados({...filters});
