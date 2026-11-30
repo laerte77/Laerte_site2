@@ -1,29 +1,23 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
-
 import Sidebar from '@/components/comercial/Sidebar.jsx';
 import Header from '@/components/comercial/Header.jsx';
-
 import MovimentacaoEstoque from '@/components/comercial/estoque/MovimentacaoEstoque.jsx';
-
 import CadastroClientesComercial from '@/components/comercial/cadastros/CadastroClientesComercial.jsx';
 import CadastroFornecedoresComercial from '@/components/comercial/cadastros/CadastroFornecedoresComercial.jsx';
 import CadastroProdutosComercial from '@/components/comercial/cadastros/CadastroProdutosComercial.jsx';
 import CadastroTiposDespesasComercial from '@/components/comercial/cadastros/CadastroTiposDespesasComercial.jsx';
-
 import LancamentoVendasComercial from '@/components/comercial/lancamentos/LancamentoVendasComercial.jsx';
 import LancamentoDespesasComercial from '@/components/comercial/lancamentos/LancamentoDespesasComercial.jsx';
 import LancamentoFinanceiroComercial from '@/components/comercial/lancamentos/LancamentoFinanceiroComercial.jsx';
+import LancamentoCustosComercial from '@/components/comercial/lancamentos/LancamentoCustosComercial.jsx';
 import LancamentoOutrosLancamentosComercial from '@/components/comercial/lancamentos/LancamentoOutrosLancamentosComercial.jsx';
-
 import ConsultaVendasComercial from '@/components/comercial/consultas/ConsultaVendasComercial.jsx';
 import ConsultaDespesasComercial from '@/components/comercial/consultas/ConsultaDespesasComercial.jsx';
-
 import { DeviceContext } from '@/App.jsx';
 import { Helmet } from 'react-helmet';
 import { useModuleAccessGuard } from '@/hooks/useModuleAccessGuard';
 import { cn } from '@/lib/utils';
-
 import {
   ShoppingCart,
   Receipt,
@@ -235,7 +229,7 @@ export default function ComercialDashboard() {
 
               <Route
                 path="lancamentos/custos"
-                element={<LancamentoFinanceiroComercial mode="custo" />}
+                element={<LancamentoCustosComercial />}
               />
 
               <Route
