@@ -29,28 +29,41 @@ export default function ConsultaLucratividadeComercial(){
    return;
   }
   setLoading(true);
-  let query=supabase.from('comercial_vendas')
-   .select('id,data_venda,status,cliente_id,valor_total,comercial_venda_itens(id,produto_id,descricao,quantidade,valor_unitario,subtotal,custo_unitario_aplicado)')
-   .eq('user_id',user.id).neq('status','cancelado')
-   .order('data_venda',{ascending:false}).limit(5000);
-  if(aplicados.inicio)query=query.gte('data_venda',aplicados.inicio);
-  if(aplicados.fim)query=query.lte('data_venda',aplicados.fim);
+  try{
+   const[p]=await Promise.all([
+    supabase.from('comercial_produtos').select('id,nome,codigo').eq('user_id',user.id).order('nome')
+   ]);
+   if(p.error)throw p.error;
 
-  const[p,v]=await Promise.all([
-   supabase.from('comercial_produtos').select('id,nome,codigo').eq('user_id',user.id).order('nome'),
-   query
-  ]);
-  if(p.error||v.error){
-   toast({title:'Erro na consulta',description:(p.error||v.error).message,variant:'destructive'});
-   setLoading(false);
-   return;
-  }
-  setProdutos(p.data||[]);
-  setRows(v.data||[]);
-  setLoading(false);
+   let todas=[],inicio=0,lote=1000;
+   while(true){
+    let query=supabase.from('comercial_vendas')
+     .select('id,data_venda,status,cliente_id,valor_total,comercial_venda_itens(id,produto_id,descricao,quantidade,valor_unitario,subtotal,custo_unitario_aplicado)')
+     .eq('user_id',user.id).neq('status','cancelado')
+     .order('data_venda',{ascending:false})
+     .range(inicio,inicio+lote-1);
+    if(aplicados.inicio)query=query.gte('data_venda',aplicados.inicio);
+    if(aplicados.fim)query=query.lte('data_venda',aplicados.fim);
+    const{data,error}=await query;
+    if(error)throw error;
+    todas=[...todas,...(data||[])];
+    if(!data||data.length<lote)break;
+    inicio+=lote;
+   }
+
+   setProdutos(p.data||[]);
+   setRows(todas);
+  }catch(error){
+   toast({title:'Erro na consulta',description:error.message,variant:'destructive'});
+  }finally{setLoading(false)}
  },[user,aplicados.inicio,aplicados.fim,toast]);
 
  useEffect(()=>{consultar()},[consultar]);
+
+ const nomeProduto=id=>{
+  const p=produtos.find(x=>x.id===id);
+  return p?`${p.nome}${p.codigo?` - ${p.codigo}`:''}`:'Produto não identificado';
+ };
 
  const vendasFiltradas=useMemo(()=>rows.map(v=>({
   ...v,
@@ -60,36 +73,66 @@ export default function ConsultaLucratividadeComercial(){
  const dados=useMemo(()=>{
   const porProduto={};
   let receita=0,custo=0,itensSemCusto=0;
+
   const vendas=vendasFiltradas.map(v=>{
    let rv=0,cv=0,semCusto=false;
+
    v.itens.forEach(i=>{
     const qtd=Number(i.quantidade||0);
     const venda=Number(i.subtotal??qtd*Number(i.valor_unitario||0));
     const custoUnit=i.custo_unitario_aplicado==null?null:Number(i.custo_unitario_aplicado);
     const custoItem=custoUnit==null?null:Number((qtd*custoUnit).toFixed(2));
+
     rv+=venda;
-    if(custoItem==null){semCusto=true;itensSemCusto++}
-    else{cv+=custoItem;custo+=custoItem}
     receita+=venda;
-    const id=i.produto_id||i.descricao||'sem-produto';
-    if(!porProduto[id])porProduto[id]={id,nome:i.descricao||'Produto',quantidade:0,receita:0,custo:0,semCusto:false};
+
+    if(custoItem==null){
+     semCusto=true;
+     itensSemCusto++;
+    }else{
+     cv+=custoItem;
+     custo+=custoItem;
+    }
+
+    const id=i.produto_id||`descricao-${i.descricao||'sem-produto'}`;
+    if(!porProduto[id]){
+     porProduto[id]={
+      id,
+      nome:i.produto_id?nomeProduto(i.produto_id):(i.descricao||'Produto não identificado'),
+      quantidade:0,
+      receita:0,
+      custo:0,
+      semCusto:false
+     };
+    }
+
     const p=porProduto[id];
     p.quantidade+=qtd;
     p.receita+=venda;
     if(custoItem==null)p.semCusto=true;
     else p.custo+=custoItem;
    });
+
    return{...v,receita:rv,custo:cv,lucro:rv-cv,semCusto};
   });
+
   return{
    vendas,
    produtos:Object.values(porProduto).sort((a,b)=>b.receita-a.receita),
    receita,custo,lucro:receita-custo,itensSemCusto
   };
- },[vendasFiltradas]);
+ },[vendasFiltradas,produtos]);
 
  const lucroCompleto=dados.itensSemCusto===0;
- const aplicar=()=>setAplicados({...filters});
+
+ const aplicar=()=>{
+  if(filters.inicio&&filters.fim&&filters.inicio>filters.fim){
+   toast({title:'Período inválido',description:'A data inicial não pode ser posterior à data final.',variant:'destructive'});
+   return;
+  }
+  setAplicados({...filters});
+ };
+
  const limpar=()=>{setFilters(INITIAL);setAplicados(INITIAL)};
  const campo='h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground';
  const label='mb-1 block text-[11px] font-medium text-muted-foreground';
@@ -116,14 +159,8 @@ export default function ConsultaLucratividadeComercial(){
      <span className="text-sm font-semibold text-white">Filtros da consulta</span>
     </div>
     <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-     <div>
-      <label className={label}>Data inicial</label>
-      <Input className="h-9 text-xs" type="date" value={filters.inicio} onChange={e=>set('inicio',e.target.value)}/>
-     </div>
-     <div>
-      <label className={label}>Data final</label>
-      <Input className="h-9 text-xs" type="date" value={filters.fim} onChange={e=>set('fim',e.target.value)}/>
-     </div>
+     <div><label className={label}>Data inicial</label><Input className="h-9 text-xs" type="date" value={filters.inicio} onChange={e=>set('inicio',e.target.value)}/></div>
+     <div><label className={label}>Data final</label><Input className="h-9 text-xs" type="date" value={filters.fim} onChange={e=>set('fim',e.target.value)}/></div>
      <div className="col-span-2 md:col-span-1">
       <label className={label}>Produto</label>
       <select className={campo} value={filters.produtoId} onChange={e=>set('produtoId',e.target.value)}>
@@ -143,30 +180,22 @@ export default function ConsultaLucratividadeComercial(){
   </Card>
 
   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-   <Card className="border-border bg-card">
-    <CardContent className="p-4">
-     <p className="flex items-center gap-2 text-xs text-muted-foreground"><ShoppingCart className="h-4 w-4"/>Receita das vendas</p>
-     <p className="mt-2 text-xl font-bold" style={{color:GREEN}}>{money(dados.receita)}</p>
-    </CardContent>
-   </Card>
-   <Card className="border-border bg-card">
-    <CardContent className="p-4">
-     <p className="flex items-center gap-2 text-xs text-muted-foreground"><Package className="h-4 w-4"/>Custo dos produtos</p>
-     <p className="mt-2 text-xl font-bold text-amber-400">{money(dados.custo)}</p>
-    </CardContent>
-   </Card>
-   <Card className="border-border bg-card">
-    <CardContent className="p-4">
-     <p className="flex items-center gap-2 text-xs text-muted-foreground"><TrendingUp className="h-4 w-4"/>Lucro bruto</p>
-     <p className={`mt-2 text-xl font-bold ${lucroCompleto?'text-emerald-400':'text-gray-400'}`}>{lucroCompleto?money(dados.lucro):'Incompleto'}</p>
-    </CardContent>
-   </Card>
-   <Card className="border-border bg-card">
-    <CardContent className="p-4">
-     <p className="flex items-center gap-2 text-xs text-muted-foreground"><Wallet className="h-4 w-4"/>Vendas analisadas</p>
-     <p className="mt-2 text-xl font-bold text-white">{dados.vendas.length}</p>
-    </CardContent>
-   </Card>
+   <Card className="border-border bg-card"><CardContent className="p-4">
+    <p className="flex items-center gap-2 text-xs text-muted-foreground"><ShoppingCart className="h-4 w-4"/>Receita das vendas</p>
+    <p className="mt-2 text-xl font-bold" style={{color:GREEN}}>{money(dados.receita)}</p>
+   </CardContent></Card>
+   <Card className="border-border bg-card"><CardContent className="p-4">
+    <p className="flex items-center gap-2 text-xs text-muted-foreground"><Package className="h-4 w-4"/>Custo dos produtos</p>
+    <p className="mt-2 text-xl font-bold text-amber-400">{money(dados.custo)}</p>
+   </CardContent></Card>
+   <Card className="border-border bg-card"><CardContent className="p-4">
+    <p className="flex items-center gap-2 text-xs text-muted-foreground"><TrendingUp className="h-4 w-4"/>Lucro bruto</p>
+    <p className={`mt-2 text-xl font-bold ${lucroCompleto?'text-emerald-400':'text-gray-400'}`}>{lucroCompleto?money(dados.lucro):'Incompleto'}</p>
+   </CardContent></Card>
+   <Card className="border-border bg-card"><CardContent className="p-4">
+    <p className="flex items-center gap-2 text-xs text-muted-foreground"><Wallet className="h-4 w-4"/>Vendas analisadas</p>
+    <p className="mt-2 text-xl font-bold text-white">{dados.vendas.length}</p>
+   </CardContent></Card>
   </div>
 
   {!lucroCompleto&&<p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-400">Existem {dados.itensSemCusto} item(ns) sem custo histórico registrado. O lucro bruto está incompleto e não deve ser considerado definitivo.</p>}
