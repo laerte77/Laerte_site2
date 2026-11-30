@@ -1,6 +1,5 @@
-
 import React,{useState,useEffect,useCallback,useMemo}from'react';
-import{ShoppingCart,Search,RefreshCw,FileSpreadsheet,FileText,Printer,Loader2,Wallet,TrendingUp,Clock}from'lucide-react';
+import{ShoppingCart,Search,RefreshCw,FileSpreadsheet,FileText,Printer,Loader2,Wallet,TrendingUp,Clock,SlidersHorizontal,ChevronDown}from'lucide-react';
 import{Button}from'@/components/ui/button';
 import{Input}from'@/components/ui/input';
 import{Label}from'@/components/ui/label';
@@ -14,16 +13,14 @@ import * as XLSX from'xlsx';
 
 const GREEN='hsl(var(--neon-comercial))';
 const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
-const brDate=v=>v?new Date(`${v}T12:00:00`).toLocaleDateString('pt-BR'):'—';
-
+const brDate=v=>v?new Date(`${v}T00:00:00`).toLocaleDateString('pt-BR'):'—';
 const STATUS={
  recebido:{nome:'Pago',cor:'text-emerald-400'},
  pendente:{nome:'Devendo',cor:'text-amber-400'},
  parcial:{nome:'Pago parcialmente',cor:'text-blue-400'},
  cancelado:{nome:'Cancelado',cor:'text-red-400'}
 };
-
-const MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const INITIAL={inicio:'',fim:'',cliente:'',status:'',busca:''};
 
 export default function ConsultaVendasComercial(){
  const{user}=useAuth();
@@ -31,53 +28,50 @@ export default function ConsultaVendasComercial(){
  const[rows,setRows]=useState([]);
  const[clientes,setClientes]=useState([]);
  const[loading,setLoading]=useState(true);
- const[filters,setFilters]=useState({inicio:'',fim:'',cliente:'',status:'',busca:''});
+ const[avancados,setAvancados]=useState(false);
+ const[filters,setFilters]=useState(INITIAL);
+ const[aplicados,setAplicados]=useState(INITIAL);
 
  const set=(key,value)=>setFilters(old=>({...old,[key]:value}));
 
  const consultar=useCallback(async()=>{
-  if(!user){setLoading(false);return}
-  if(filters.inicio&&filters.fim&&filters.inicio>filters.fim){
+  if(!user){setRows([]);setClientes([]);setLoading(false);return}
+  if(aplicados.inicio&&aplicados.fim&&aplicados.inicio>aplicados.fim){
    toast({title:'Período inválido',description:'A data inicial não pode ser posterior à data final.',variant:'destructive'});
    return;
   }
-
   setLoading(true);
-
   const[c,v]=await Promise.all([
    supabase.from('comercial_clientes').select('id,nome').eq('user_id',user.id).order('nome'),
    (()=>{
     let q=supabase.from('comercial_vendas').select('id,data_venda,status,forma_pagamento,observacoes,valor_total,valor_recebido,data_recebimento,data_vencimento,cliente_id,comercial_venda_itens(id,descricao,quantidade,valor_unitario,subtotal,produto_id)').eq('user_id',user.id).order('data_venda',{ascending:false}).limit(5000);
-    if(filters.inicio)q=q.gte('data_venda',filters.inicio);
-    if(filters.fim)q=q.lte('data_venda',filters.fim);
-    if(filters.cliente)q=q.eq('cliente_id',filters.cliente);
-    if(filters.status)q=q.eq('status',filters.status);
+    if(aplicados.inicio)q=q.gte('data_venda',aplicados.inicio);
+    if(aplicados.fim)q=q.lte('data_venda',aplicados.fim);
+    if(aplicados.cliente)q=q.eq('cliente_id',aplicados.cliente);
+    if(aplicados.status)q=q.eq('status',aplicados.status);
     return q;
    })()
   ]);
-
   const error=c.error||v.error;
   if(error){
    toast({title:'Erro na consulta',description:error.message,variant:'destructive'});
    setLoading(false);
    return;
   }
-
-  setClientes(c.data||[]);
-  const termo=filters.busca.trim().toLowerCase();
+  const listaClientes=c.data||[];
+  setClientes(listaClientes);
+  const termo=aplicados.busca.trim().toLowerCase();
   const filtradas=(v.data||[]).filter(r=>{
    if(!termo)return true;
-   const cliente=(c.data||[]).find(x=>x.id===r.cliente_id)?.nome||'Consumidor não identificado';
+   const cliente=listaClientes.find(x=>x.id===r.cliente_id)?.nome||'Consumidor não identificado';
    const itens=(r.comercial_venda_itens||[]).map(i=>i.descricao||'').join(' ');
    return cliente.toLowerCase().includes(termo)||itens.toLowerCase().includes(termo)||String(r.id).toLowerCase().includes(termo);
   });
   setRows(filtradas);
   setLoading(false);
- },[user,filters,toast]);
+ },[user,aplicados,toast]);
 
- useEffect(()=>{
-  consultar();
- },[consultar]);
+ useEffect(()=>{consultar()},[consultar]);
 
  const clienteNome=id=>clientes.find(c=>c.id===id)?.nome||'Consumidor não identificado';
  const statusNome=status=>STATUS[status]?.nome||status||'—';
@@ -138,58 +132,84 @@ export default function ConsultaVendasComercial(){
  };
 
  const limpar=()=>{
-  setFilters({inicio:'',fim:'',cliente:'',status:'',busca:''});
+  setFilters(INITIAL);
+  setAplicados(INITIAL);
  };
 
- return <div className="space-y-5">
-  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/70 p-5">
+ const aplicar=()=>setAplicados({...filters});
+
+ const campo="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground";
+ const label="mb-1 block text-[11px] font-medium text-muted-foreground";
+
+ return <div className="space-y-4">
+  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/70 p-4">
    <div className="flex items-center gap-3">
-    <div className="rounded-xl border p-3" style={{borderColor:'hsl(var(--neon-comercial)/.3)',color:GREEN}}><ShoppingCart/></div>
+    <div className="rounded-lg border p-2.5" style={{borderColor:'hsl(var(--neon-comercial)/.3)',color:GREEN}}><ShoppingCart className="h-5 w-5"/></div>
     <div>
-     <p className="text-xs font-semibold uppercase tracking-widest" style={{color:GREEN}}>Consultas</p>
-     <h1 className="text-2xl font-bold text-white">Vendas</h1>
-     <p className="text-sm text-muted-foreground">Consulte vendas, recebimentos e valores a receber.</p>
+     <p className="text-[10px] font-semibold uppercase tracking-widest" style={{color:GREEN}}>Consultas</p>
+     <h1 className="text-xl font-bold text-white">Vendas</h1>
+     <p className="text-xs text-muted-foreground">Consulte vendas, recebimentos e valores a receber.</p>
     </div>
    </div>
    <div className="flex flex-wrap gap-2">
-    <Button variant="outline" onClick={consultar} disabled={loading}><RefreshCw className="mr-2 h-4 w-4"/>Atualizar</Button>
-    <Button variant="outline" onClick={exportExcel}><FileSpreadsheet className="mr-2 h-4 w-4"/>Excel</Button>
-    <Button variant="outline" onClick={exportPDF}><FileText className="mr-2 h-4 w-4"/>PDF</Button>
-    <Button variant="outline" onClick={imprimir}><Printer className="mr-2 h-4 w-4"/>Imprimir</Button>
+    <Button size="sm" variant="outline" onClick={consultar} disabled={loading}><RefreshCw className="mr-1.5 h-3.5 w-3.5"/>Atualizar</Button>
+    <Button size="sm" variant="outline" onClick={exportExcel}><FileSpreadsheet className="mr-1.5 h-3.5 w-3.5"/>Excel</Button>
+    <Button size="sm" variant="outline" onClick={exportPDF}><FileText className="mr-1.5 h-3.5 w-3.5"/>PDF</Button>
+    <Button size="sm" variant="outline" onClick={imprimir}><Printer className="mr-1.5 h-3.5 w-3.5"/>Imprimir</Button>
    </div>
   </div>
 
   <Card className="border-border bg-card/80">
-   <CardHeader><CardTitle style={{color:GREEN}}>Filtros da consulta</CardTitle></CardHeader>
-   <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-    <div className="space-y-2"><Label>Data inicial</Label><Input type="date" value={filters.inicio} onChange={e=>set('inicio',e.target.value)}/></div>
-    <div className="space-y-2"><Label>Data final</Label><Input type="date" value={filters.fim} onChange={e=>set('fim',e.target.value)}/></div>
-    <div className="space-y-2"><Label>Cliente</Label><select value={filters.cliente} onChange={e=>set('cliente',e.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="">Todos os clientes</option>{clientes.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></div>
-    <div className="space-y-2"><Label>Situação do pagamento</Label><select value={filters.status} onChange={e=>set('status',e.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="">Todas</option><option value="recebido">Pago</option><option value="pendente">Devendo</option><option value="parcial">Pago parcialmente</option><option value="cancelado">Cancelado</option></select></div>
-    <div className="space-y-2 sm:col-span-2"><Label>Pesquisar cliente, produto ou código da venda</Label><Input value={filters.busca} onChange={e=>set('busca',e.target.value)} placeholder="Digite para pesquisar..."/></div>
-    <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3">
-     <Button onClick={consultar} disabled={loading} className="font-bold text-black" style={{background:GREEN}}><Search className="mr-2 h-4 w-4"/>Consultar</Button>
-     <Button variant="outline" onClick={limpar}>Limpar filtros</Button>
+   <CardContent className="p-3">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+     <div className="flex items-center gap-2">
+      <SlidersHorizontal className="h-4 w-4" style={{color:GREEN}}/>
+      <span className="text-sm font-semibold text-white">Filtros</span>
+      <span className="text-[11px] text-muted-foreground">Consulta de vendas</span>
+     </div>
+     <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={()=>setAvancados(v=>!v)}>
+      <ChevronDown className={`mr-1 h-3.5 w-3.5 transition-transform ${avancados?'rotate-180':''}`}/>
+      {avancados?'Ocultar avançados':'Filtros avançados'}
+     </Button>
     </div>
-    <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-3">O período considera a data da venda. O saldo a receber é calculado pelo valor total menos o valor recebido. Vendas canceladas não entram nos indicadores financeiros.</p>
+
+    <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+     <div><label className={label}>Data inicial</label><Input className="h-9 text-xs" type="date" value={filters.inicio} onChange={e=>set('inicio',e.target.value)}/></div>
+     <div><label className={label}>Data final</label><Input className="h-9 text-xs" type="date" value={filters.fim} onChange={e=>set('fim',e.target.value)}/></div>
+     <div><label className={label}>Cliente</label><select className={campo} value={filters.cliente} onChange={e=>set('cliente',e.target.value)}><option value="">Todos os clientes</option>{clientes.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></div>
+     <div><label className={label}>Situação</label><select className={campo} value={filters.status} onChange={e=>set('status',e.target.value)}><option value="">Todas</option><option value="recebido">Pago</option><option value="pendente">Devendo</option><option value="parcial">Pago parcialmente</option><option value="cancelado">Cancelado</option></select></div>
+    </div>
+
+    {avancados&&<div className="mt-2 border-t border-border pt-2">
+     <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+      <div><label className={label}>Pesquisar cliente, produto ou código da venda</label><Input className="h-9 text-xs" value={filters.busca} onChange={e=>set('busca',e.target.value)} placeholder="Digite para pesquisar..."/></div>
+      <p className="pb-2 text-[10px] text-muted-foreground">A pesquisa considera cliente, produto e código.</p>
+     </div>
+    </div>}
+
+    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+     <Button size="sm" onClick={aplicar} disabled={loading} className="h-8 font-bold text-black" style={{background:GREEN}}><Search className="mr-1.5 h-3.5 w-3.5"/>Consultar</Button>
+     <Button size="sm" variant="outline" onClick={limpar} className="h-8">Limpar filtros</Button>
+     <span className="ml-auto text-[10px] text-muted-foreground">O período considera a data da venda.</span>
+    </div>
    </CardContent>
   </Card>
 
-  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-   <Card className="border-border bg-card"><CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-sm text-muted-foreground"><TrendingUp className="h-4 w-4"/>Total vendido</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold" style={{color:GREEN}}>{money(totalVendido)}</p></CardContent></Card>
-   <Card className="border-border bg-card"><CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-sm text-muted-foreground"><Wallet className="h-4 w-4"/>Total recebido</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-emerald-400">{money(totalRecebido)}</p></CardContent></Card>
-   <Card className="border-border bg-card"><CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-sm text-muted-foreground"><Clock className="h-4 w-4"/>Saldo a receber</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-amber-400">{money(totalRestante)}</p></CardContent></Card>
+  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+   <Card className="border-border bg-card"><CardHeader className="pb-2 pt-3"><CardTitle className="flex items-center gap-2 text-xs text-muted-foreground"><TrendingUp className="h-4 w-4"/>Total vendido</CardTitle></CardHeader><CardContent className="pb-3 pt-0"><p className="text-xl font-bold" style={{color:GREEN}}>{money(totalVendido)}</p></CardContent></Card>
+   <Card className="border-border bg-card"><CardHeader className="pb-2 pt-3"><CardTitle className="flex items-center gap-2 text-xs text-muted-foreground"><Wallet className="h-4 w-4"/>Total recebido</CardTitle></CardHeader><CardContent className="pb-3 pt-0"><p className="text-xl font-bold text-emerald-400">{money(totalRecebido)}</p></CardContent></Card>
+   <Card className="border-border bg-card"><CardHeader className="pb-2 pt-3"><CardTitle className="flex items-center gap-2 text-xs text-muted-foreground"><Clock className="h-4 w-4"/>Saldo a receber</CardTitle></CardHeader><CardContent className="pb-3 pt-0"><p className="text-xl font-bold text-amber-400">{money(totalRestante)}</p></CardContent></Card>
   </div>
 
-  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-   <Card className="border-border bg-card"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Vendas encontradas</p><p className="mt-1 text-xl font-bold">{rows.length}</p></CardContent></Card>
-   <Card className="border-border bg-card"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Pagas</p><p className="mt-1 text-xl font-bold text-emerald-400">{quantidadePaga}</p></CardContent></Card>
-   <Card className="border-border bg-card"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Devendo</p><p className="mt-1 text-xl font-bold text-amber-400">{quantidadePendente}</p></CardContent></Card>
-   <Card className="border-border bg-card"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Pagas parcialmente</p><p className="mt-1 text-xl font-bold text-blue-400">{quantidadeParcial}</p></CardContent></Card>
+  <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+   <Card className="border-border bg-card"><CardContent className="p-3"><p className="text-[11px] text-muted-foreground">Vendas encontradas</p><p className="mt-1 text-lg font-bold">{rows.length}</p></CardContent></Card>
+   <Card className="border-border bg-card"><CardContent className="p-3"><p className="text-[11px] text-muted-foreground">Pagas</p><p className="mt-1 text-lg font-bold text-emerald-400">{quantidadePaga}</p></CardContent></Card>
+   <Card className="border-border bg-card"><CardContent className="p-3"><p className="text-[11px] text-muted-foreground">Devendo</p><p className="mt-1 text-lg font-bold text-amber-400">{quantidadePendente}</p></CardContent></Card>
+   <Card className="border-border bg-card"><CardContent className="p-3"><p className="text-[11px] text-muted-foreground">Pagas parcialmente</p><p className="mt-1 text-lg font-bold text-blue-400">{quantidadeParcial}</p></CardContent></Card>
   </div>
 
   <Card className="border-border bg-card">
-   <CardHeader><CardTitle style={{color:GREEN}}>Resultado da consulta</CardTitle></CardHeader>
+   <CardHeader className="py-3"><CardTitle className="text-sm" style={{color:GREEN}}>Resultado da consulta</CardTitle></CardHeader>
    <CardContent className="overflow-x-auto p-0">
     <table className="w-full min-w-[1150px] text-sm">
      <thead><tr className="border-y border-border bg-muted/30 text-left text-muted-foreground">
