@@ -5,7 +5,7 @@ import{Helmet}from'react-helmet';
 import{Button}from'@/components/ui/button';
 import{Printer,X,PenLine,TrendingUp,Wallet,BarChart3}from'lucide-react';
 
-const LOGO='https://horizons-cdn.hostinger.com/23ae9372-1ce3-488a-9be5-00d3fa6b6d54/612e5784f3faca006483ae69c11fa425.png';
+const LOGO='/images/logo-ministerio-plantar.webp';
 const M=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const money=v=>(Number(v)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const dt=v=>new Date(v).toLocaleDateString('pt-BR',{timeZone:'UTC'});
@@ -14,6 +14,8 @@ export default function RelatorioEntradasDespesasPDF(){
  const[sp]=useSearchParams();
  const[d,setD]=useState({o:[],z:[],e:[],x:[],allO:0,allX:0});
  const[loading,setLoading]=useState(true),[err,setErr]=useState(''),[emit,setEmit]=useState('');
+ const[logoReady,setLogoReady]=useState(false);
+
  const type=sp.get('filterType'),year=sp.get('year'),month=sp.get('month'),sd=sp.get('startDate'),ed=sp.get('endDate'),auto=sp.get('print')==='true';
 
  const range=useMemo(()=>{
@@ -41,8 +43,6 @@ export default function RelatorioEntradasDespesasPDF(){
    const[r1,r2,r3,r4]=await Promise.all([
     supabase.from('igreja_entradas').select('*,igreja_dizimistas(nome)').gte('data',range.a.toISOString()).lte('data',range.b.toISOString()).order('data',{ascending:true}),
     supabase.from('igreja_despesas').select('*').gte('data',range.a.toISOString()).lte('data',range.b.toISOString()).order('data',{ascending:true}),
-
-    /* CAIXA GERAL: todos os lançamentos ATÉ o fim do filtro */
     supabase.from('igreja_entradas').select('valor').lte('data',range.b.toISOString()),
     supabase.from('igreja_despesas').select('valor').lte('data',range.b.toISOString())
    ]);
@@ -60,8 +60,6 @@ export default function RelatorioEntradasDespesasPDF(){
     z:en.filter(v=>tipo(v.tipo_entrada)==='DIZIMO'),
     e:en.filter(v=>!['OFERTA','DIZIMO'].includes(tipo(v.tipo_entrada))),
     x:ex,
-
-    /* acumulado geral até a data limite do filtro */
     allO:(r3.data||[]).reduce((s,v)=>s+Number(v.valor||0),0),
     allX:(r4.data||[]).reduce((s,v)=>s+Number(v.valor||0),0)
    });
@@ -77,25 +75,17 @@ export default function RelatorioEntradasDespesasPDF(){
  useEffect(()=>{load()},[load]);
 
  useEffect(()=>{
-  if(!loading&&!err&&auto){
+  if(!loading&&!err&&auto&&logoReady){
    const t=setTimeout(()=>window.print(),700);
    return()=>clearTimeout(t);
   }
- },[loading,err,auto]);
+ },[loading,err,auto,logoReady]);
 
  const total=a=>a.reduce((s,v)=>s+Number(v.valor||0),0);
 
  const t=useMemo(()=>{
   const o=total(d.o),z=total(d.z),e=total(d.e),x=total(d.x),i=o+z+e;
-  return{
-   o,
-   z,
-   e,
-   x,
-   i,
-   s:i-x,
-   geral:d.allO-d.allX
-  };
+  return{o,z,e,x,i,s:i-x,geral:d.allO-d.allX};
  },[d]);
 
  const entryOnPage1=useMemo(()=>{
@@ -225,7 +215,6 @@ tfoot td{font-weight:800;height:7.5mm;font-size:10px}
   </Helmet>
 
   <div className="wrap">
-
    <div className="bar np">
     <span>Pré-visualização de Impressão</span>
     <div className="actions">
@@ -241,21 +230,23 @@ tfoot td{font-weight:800;height:7.5mm;font-size:10px}
    </div>
 
    <div className="page p1">
-
     <header className="head">
      <div className="brand">
-      <img src={LOGO} className="logo" alt="Logo"/>
+      <img
+       src={LOGO}
+       className="logo"
+       alt="Logo Ministério Plantar"
+       onLoad={()=>setLogoReady(true)}
+       onError={e=>{
+        e.currentTarget.style.display='none';
+        setLogoReady(true);
+       }}
+      />
       <h1>IGREJA ASSEMBLEIA DE DEUS MINISTÉRIO PLANTAR</h1>
       <div className="city">LEROLÂNDIA</div>
      </div>
-
-     <div className="title">
-      RELATÓRIO FINANCEIRO DE ENTRADAS E DESPESAS
-     </div>
-
-     <div className="period">
-      Período: {range.p}
-     </div>
+     <div className="title">RELATÓRIO FINANCEIRO DE ENTRADAS E DESPESAS</div>
+     <div className="period">Período: {range.p}</div>
     </header>
 
     <Section title="Ofertas" c="offer" icon={TrendingUp}>
@@ -291,11 +282,9 @@ tfoot td{font-weight:800;height:7.5mm;font-size:10px}
     </Section>
 
     {entryOnPage1&&<OtherEntries/>}
-
    </div>
 
    <div className="page p2">
-
     {!entryOnPage1&&<OtherEntries/>}
 
     <Section title="Despesas" c="expense" icon={Wallet}>
@@ -316,7 +305,6 @@ tfoot td{font-weight:800;height:7.5mm;font-size:10px}
 
     <Section title="Resumo do Período" c="summary" icon={BarChart3}>
      <div className="box">
-
       <div className="row green">
        <div>
         <b className="label">Total de Entradas</b>
@@ -324,7 +312,6 @@ tfoot td{font-weight:800;height:7.5mm;font-size:10px}
        </div>
        <b className="val">{money(t.i)}</b>
       </div>
-
       <div className="row red">
        <div>
         <b className="label">Total de Saídas</b>
@@ -332,17 +319,14 @@ tfoot td{font-weight:800;height:7.5mm;font-size:10px}
        </div>
        <b className="val">{money(t.x)}</b>
       </div>
-
       <div className="row blue">
        <b className="label">Saldo do Período</b>
        <b className="val">{money(t.s)}</b>
       </div>
-
       <div className="row gray">
        <b className="label">SALDO ATUAL EM CAIXA (GERAL)</b>
        <b className="val">{money(t.geral)}</b>
       </div>
-
      </div>
     </Section>
 
@@ -357,9 +341,7 @@ tfoot td{font-weight:800;height:7.5mm;font-size:10px}
      <span className="fc">TESOURARIA</span>
      <span className="fr">Data de emissão: {emit}</span>
     </footer>
-
    </div>
-
   </div>
  </>
 }
