@@ -5,7 +5,7 @@ import{Helmet}from'react-helmet';
 import{Button}from'@/components/ui/button';
 import{Printer,X,PenLine,TrendingUp,Wallet,BarChart3}from'lucide-react';
 
-const LOGO='/images/logo-ministerio-plantar.webp';
+const LOGO='/logo-ministerio-plantar.webp';
 const M=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const money=v=>(Number(v)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const dt=v=>new Date(v).toLocaleDateString('pt-BR',{timeZone:'UTC'});
