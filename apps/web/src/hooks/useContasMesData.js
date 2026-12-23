@@ -1,3 +1,4 @@
+
 import {useState,useEffect,useCallback} from 'react';
 import {supabase} from '@/lib/customSupabaseClient';
 import {format,parseISO,isBefore,isToday,endOfMonth,setDate} from 'date-fns';
@@ -43,8 +44,8 @@ const calcularRateioLancamentos=(compras,pagamentos)=>{
  let saldoCompartilhado=0;
 
  (pagamentos||[]).forEach(p=>{
-  // Lançamentos de despesas não representam quitação de fatura.
-  if(p.origem==='despesa')return;
+  // Despesas só contam como pagamento de parcela quando possuem lançamento vinculado.
+  if(p.origem==='despesa'&&!p.lancamento_id)return;
 
   const valor=Math.max(0,toCents(p.valor));
   if(!valor)return;
@@ -204,7 +205,7 @@ export function useContasMesData(userId,month,year){
    // 9. Pagamentos efetivos por fatura.
    const pagamentosPorFatura={};
    (pagamentos||[]).forEach(p=>{
-    if(!p.fatura_id||p.origem==='despesa')return;
+    if(!p.fatura_id||(p.origem==='despesa'&&!p.lancamento_id))return;
     pagamentosPorFatura[p.fatura_id]=(pagamentosPorFatura[p.fatura_id]||0)+(Number(p.valor)||0);
    });
 
@@ -241,7 +242,7 @@ export function useContasMesData(userId,month,year){
     rateio.forEach((valor,id)=>rateioPorLancamento.set(id,valor));
    });
 
-   // 11. Montagem das compras de cartão.
+   // 11. Montagem das compras do cartão.
    const entradasCartao=compLancamentos.map(l=>{
     const cartao=cartoesMap[l.cartao_id];
     const fatura=faturasCompMap[l.cartao_id];
@@ -249,7 +250,7 @@ export function useContasMesData(userId,month,year){
     const installmentCents=toCents(installmentValue);
     let valorRealCentavos=rateioPorLancamento.get(String(l.id))??rateioPorLancamento.get(l.id)??0;
     const pagamentosDaFatura=fatura?(pagamentosPorFaturaComp[fatura.id]||[]):[];
-    const pagamentosEfetivosDaFatura=pagamentosDaFatura.filter(p=>p.origem!=='despesa');
+    const pagamentosEfetivosDaFatura=pagamentosDaFatura.filter(p=>p.origem!=='despesa'||p.lancamento_id);
 
     if(fatura&&fatura.status==='paga'&&pagamentosEfetivosDaFatura.length===0){
      valorRealCentavos=installmentCents;
