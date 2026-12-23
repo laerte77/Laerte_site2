@@ -43,6 +43,9 @@ const calcularRateioLancamentos=(compras,pagamentos)=>{
  let saldoCompartilhado=0;
 
  (pagamentos||[]).forEach(p=>{
+  // Lançamentos de despesas não representam quitação de fatura.
+  if(p.origem==='despesa')return;
+
   const valor=Math.max(0,toCents(p.valor));
   if(!valor)return;
   if(p.lancamento_id){
@@ -167,7 +170,7 @@ export function useContasMesData(userId,month,year){
    if(faturaCompIds.length){
     const{data:pagsComp,error:pagsCompError}=await supabase
      .from('pessoal_cartao_pagamentos')
-     .select('fatura_id,valor,responsavel_id,lancamento_id,despesa_id')
+     .select('fatura_id,valor,responsavel_id,lancamento_id,despesa_id,origem')
      .in('fatura_id',faturaCompIds);
     if(pagsCompError)throw pagsCompError;
     (pagsComp||[]).forEach(p=>{
@@ -198,10 +201,10 @@ export function useContasMesData(userId,month,year){
     }
    }
 
-   // 9. Pagamentos por fatura.
+   // 9. Pagamentos efetivos por fatura.
    const pagamentosPorFatura={};
    (pagamentos||[]).forEach(p=>{
-    if(!p.fatura_id)return;
+    if(!p.fatura_id||p.origem==='despesa')return;
     pagamentosPorFatura[p.fatura_id]=(pagamentosPorFatura[p.fatura_id]||0)+(Number(p.valor)||0);
    });
 
@@ -246,8 +249,9 @@ export function useContasMesData(userId,month,year){
     const installmentCents=toCents(installmentValue);
     let valorRealCentavos=rateioPorLancamento.get(String(l.id))??rateioPorLancamento.get(l.id)??0;
     const pagamentosDaFatura=fatura?(pagamentosPorFaturaComp[fatura.id]||[]):[];
+    const pagamentosEfetivosDaFatura=pagamentosDaFatura.filter(p=>p.origem!=='despesa');
 
-    if(fatura&&fatura.status==='paga'&&pagamentosDaFatura.length===0){
+    if(fatura&&fatura.status==='paga'&&pagamentosEfetivosDaFatura.length===0){
      valorRealCentavos=installmentCents;
     }
 
@@ -385,4 +389,3 @@ export function useContasMesData(userId,month,year){
   pessoas,cartoes
  };
 }
-
