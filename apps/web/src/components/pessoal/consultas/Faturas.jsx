@@ -76,7 +76,7 @@ const Faturas=()=>{
   if(fatRes.error){console.error('Erro ao carregar fatura:',fatRes.error);toast({title:'Erro',description:'Não foi possível carregar os dados da fatura.',variant:'destructive'});}
   setLancamentos(lancRes.data||[]);setFatura(fatRes.data||null);
   if(fatRes.data){
-   const{data:pags,error:pagsError}=await supabase.from('pessoal_cartao_pagamentos').select('id,user_id,fatura_id,valor,data,forma_pagamento,despesa_id,responsavel_id,lancamento_id').eq('fatura_id',fatRes.data.id).order('data',{ascending:false});
+   const{data:pags,error:pagsError}=await supabase.from('pessoal_cartao_pagamentos').select('id,user_id,fatura_id,valor,data,forma_pagamento,despesa_id,responsavel_id,lancamento_id,origem').eq('fatura_id',fatRes.data.id).order('data',{ascending:false});
    if(pagsError)console.error('Erro ao carregar pagamentos:',pagsError);
    if(mounted.current)setPagamentos(pags||[]);
   }else setPagamentos([]);
@@ -97,7 +97,13 @@ const Faturas=()=>{
  const pessoasNaoTitulares=useMemo(()=>pessoas.filter(p=>!titularesIds.includes(String(p.id))),[pessoas,titularesIds]);
  const comprasOutrasPessoas=useMemo(()=>lancamentos.filter(l=>l.responsavel_id&&pessoasNaoTitulares.some(p=>String(p.id)===String(l.responsavel_id))),[lancamentos,pessoasNaoTitulares]);
  const pessoasComComprasNaFatura=useMemo(()=>pessoasNaoTitulares.filter(p=>comprasOutrasPessoas.some(l=>String(l.responsavel_id)===String(p.id))),[pessoasNaoTitulares,comprasOutrasPessoas]);
- const pagamentosPorCompra=useMemo(()=>pagamentos.reduce((acc,p)=>{if(p.lancamento_id)acc[p.lancamento_id]=(acc[p.lancamento_id]||0)+toCents(p.valor);return acc;},{}),[pagamentos]);
+
+ const pagamentosPorCompra=useMemo(()=>pagamentos.reduce((acc,p)=>{
+  if(p.origem!=='despesa'&&p.lancamento_id){
+   acc[p.lancamento_id]=(acc[p.lancamento_id]||0)+toCents(p.valor);
+  }
+  return acc;
+ },{}),[pagamentos]);
 
  const nomePessoaSelecionada=useMemo(()=>{
   if(selectedPessoa==='todas')return'Todas as pessoas';
@@ -106,7 +112,7 @@ const Faturas=()=>{
  },[selectedPessoa,pessoas]);
 
  const totalFaturaCentavos=lancamentos.reduce((t,l)=>t+toCents(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual)),0);
- const totalPagoCentavos=pagamentos.reduce((t,p)=>t+toCents(p.valor),0);
+ const totalPagoCentavos=pagamentos.reduce((t,p)=>t+(p.origem==='despesa'?0:toCents(p.valor)),0);
  const totalFatura=fromCents(totalFaturaCentavos),totalPago=fromCents(totalPagoCentavos);
  const saldoRestante=fromCents(Math.max(0,totalFaturaCentavos-totalPagoCentavos));
 
@@ -119,7 +125,7 @@ const Faturas=()=>{
   if(!cartao||!ciclo)return;
   if(!lancamentos.length){toast({title:'Aviso',description:'Não há lançamentos neste ciclo para fechar a fatura.',variant:'destructive'});return;}
   const faturaPaga=totalFaturaCentavos>0&&totalPagoCentavos>=totalFaturaCentavos;
-  const ultimaDataPagamento=pagamentos.map(p=>p.data).filter(Boolean).sort().at(-1)||null;
+  const ultimaDataPagamento=pagamentos.filter(p=>p.origem!=='despesa').map(p=>p.data).filter(Boolean).sort().at(-1)||null;
   const payload={user_id:user.id,cartao_id:cartao.id,mes,ano,data_fechamento:ciclo.fim,data_vencimento:dataVencimento,valor_total:totalFatura,status:faturaPaga?'paga':'fechada',data_pagamento:faturaPaga?ultimaDataPagamento:null};
   const r=fatura?await supabase.from('pessoal_faturas').update({...payload,updated_at:new Date().toISOString()}).eq('id',fatura.id):await supabase.from('pessoal_faturas').insert(payload);
   if(r.error)toast({title:'Erro',description:'Não foi possível fechar a fatura.',variant:'destructive'});
@@ -177,8 +183,11 @@ const Faturas=()=>{
  const excluirPagamento=async id=>{
   const pagamento=pagamentos.find(p=>p.id===id);
   if(!pagamento)return;
-  if(pagamento.despesa_id){toast({title:'Pagamento vinculado',description:'Este pagamento veio de Despesas. Edite ou exclua a despesa de origem para manter a sincronização.',variant:'destructive'});return;}
-  const{error}=await supabase.from('pessoal_cartao_pagamentos').delete().eq('id',id).eq('user_id',user.id).is('despesa_id',null);
+  if(pagamento.origem==='despesa'||pagamento.despesa_id){
+   toast({title:'Pagamento vinculado',description:'Este registro veio de Despesas e faz parte do histórico da compra. Edite ou exclua a despesa de origem para manter a sincronização.',variant:'destructive'});
+   return;
+  }
+  const{error}=await supabase.from('pessoal_cartao_pagamentos').delete().eq('id',id).eq('user_id',user.id).is('despesa_id',null).neq('origem','despesa');
   if(error){toast({title:'Erro',description:'Falha ao remover pagamento manual.',variant:'destructive'});return;}
   toast({title:'Sucesso',description:'Pagamento manual removido. O status da fatura foi recalculado.'});
   fetchDados();
@@ -189,7 +198,7 @@ const Faturas=()=>{
   if(!lancamentosFiltrados.length&&(!exportarPagamentos||!pagamentos.length)){toast({title:'Aviso',description:'Nenhum dado para exportar com o filtro selecionado.',variant:'destructive'});return;}
   const dados=[
    ...lancamentosFiltrados.map(l=>({Tipo:'Lançamento',Pessoa:pessoas.find(p=>String(p.id)===String(l.responsavel_id))?.nome||'Sem responsável',Data:brDate(l.data),Descrição:l.descricao||'-',Parcela:`${l.parcela_atual||0}/${l.parcelas||0}`,Valor:roundMoney(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual))})),
-   ...(exportarPagamentos?pagamentos.map(p=>({Tipo:p.despesa_id?'Pagamento via Despesas':'Pagamento manual',Pessoa:p.responsavel_id?pessoas.find(x=>String(x.id)===String(p.responsavel_id))?.nome||'Pessoa removida':'Fatura geral',Data:brDate(p.data),Descrição:p.forma_pagamento||'-',Parcela:'-',Valor:roundMoney(p.valor)})):[])
+   ...(exportarPagamentos?pagamentos.map(p=>({Tipo:p.origem==='despesa'?'Lançamento via Despesas':p.lancamento_id?'Pagamento de compra':'Pagamento manual',Pessoa:p.responsavel_id?pessoas.find(x=>String(x.id)===String(p.responsavel_id))?.nome||'Pessoa removida':'Fatura geral',Data:brDate(p.data),Descrição:p.forma_pagamento||'-',Parcela:'-',Valor:roundMoney(p.valor)})):[])
   ];
   exportToExcel(dados,'Fatura_Cartao','Fatura');
  };
@@ -252,7 +261,7 @@ const Faturas=()=>{
        <TableBody>
         {pagamentos.length===0?<TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">Nenhum pagamento registrado.</TableCell></TableRow>:pagamentos.map(p=>{
          const pessoa=p.responsavel_id?pessoas.find(x=>String(x.id)===String(p.responsavel_id))?.nome||'Pessoa removida':'Fatura geral';
-         return <TableRow key={p.id} className="hover:bg-muted/50"><TableCell className="text-sm">{brDate(p.data)}</TableCell><TableCell className="text-sm">{pessoa}</TableCell><TableCell className="text-sm text-muted-foreground"><div>{p.forma_pagamento||'—'}</div><div className="text-[11px]">{p.lancamento_id?'Compra específica':p.despesa_id?'Origem: Despesas':'Origem: Manual'}</div></TableCell><TableCell className="text-right font-semibold text-emerald-400">{moeda(p.valor)}</TableCell><TableCell className="text-center">{p.despesa_id?<Button variant="ghost" size="icon" disabled title="Edite ou exclua a despesa de origem."><Lock className="h-4 w-4 text-muted-foreground"/></Button>:<Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={()=>excluirPagamento(p.id)} title="Excluir pagamento manual"><Trash2 className="h-4 w-4"/></Button>}</TableCell></TableRow>;
+         return <TableRow key={p.id} className="hover:bg-muted/50"><TableCell className="text-sm">{brDate(p.data)}</TableCell><TableCell className="text-sm">{pessoa}</TableCell><TableCell className="text-sm text-muted-foreground"><div>{p.forma_pagamento||'—'}</div><div className="text-[11px]">{p.origem==='despesa'?'Origem: Despesas':p.lancamento_id?'Compra específica':'Origem: Manual'}</div></TableCell><TableCell className="text-right font-semibold text-emerald-400">{moeda(p.valor)}</TableCell><TableCell className="text-center">{p.origem==='despesa'||p.despesa_id?<Button variant="ghost" size="icon" disabled title="Edite ou exclua a despesa de origem."><Lock className="h-4 w-4 text-muted-foreground"/></Button>:<Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={()=>excluirPagamento(p.id)} title="Excluir pagamento manual"><Trash2 className="h-4 w-4"/></Button>}</TableCell></TableRow>;
         })}
        </TableBody>
       </Table></ScrollArea></CardContent></Card>
@@ -299,7 +308,7 @@ const Faturas=()=>{
      <div className="space-y-2"><Label>Forma de Pagamento</Label>
       <Select value={pagForm.forma_pagamento} onValueChange={v=>setPagForm(p=>({...p,forma_pagamento:v}))}>
        <SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue/></SelectTrigger>
-       <SelectContent className="dark-pessoal rounded-xl border-border bg-card"><SelectItem value="Pix">Pix</SelectItem><SelectItem value="Débito">Débito</SelectItem><SelectItem value="Dinheiro">Dinheiro</SelectItem><SelectItem value="Boleto">Boleto</SelectItem></SelectContent>
+       <SelectContent className="dark-pessoal border-border bg-card"><SelectItem value="Pix">Pix</SelectItem><SelectItem value="Débito">Débito</SelectItem><SelectItem value="Dinheiro">Dinheiro</SelectItem><SelectItem value="Boleto">Boleto</SelectItem></SelectContent>
       </Select>
      </div>
 
@@ -311,3 +320,4 @@ const Faturas=()=>{
 };
 
 export default Faturas;
+
