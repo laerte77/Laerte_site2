@@ -99,7 +99,7 @@ const Faturas=()=>{
  const pessoasComComprasNaFatura=useMemo(()=>pessoasNaoTitulares.filter(p=>comprasOutrasPessoas.some(l=>String(l.responsavel_id)===String(p.id))),[pessoasNaoTitulares,comprasOutrasPessoas]);
 
  const pagamentosPorCompra=useMemo(()=>pagamentos.reduce((acc,p)=>{
-  if(p.origem!=='despesa'&&p.lancamento_id){
+  if(p.lancamento_id){
    acc[p.lancamento_id]=(acc[p.lancamento_id]||0)+toCents(p.valor);
   }
   return acc;
@@ -112,7 +112,8 @@ const Faturas=()=>{
  },[selectedPessoa,pessoas]);
 
  const totalFaturaCentavos=lancamentos.reduce((t,l)=>t+toCents(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual)),0);
- const totalPagoCentavos=pagamentos.reduce((t,p)=>t+(p.origem==='despesa'?0:toCents(p.valor)),0);
+ const totalPagoCentavos=pagamentos.reduce((t,p)=>
+  t+((p.origem!=='despesa'||p.lancamento_id)?toCents(p.valor):0),0);
  const totalFatura=fromCents(totalFaturaCentavos),totalPago=fromCents(totalPagoCentavos);
  const saldoRestante=fromCents(Math.max(0,totalFaturaCentavos-totalPagoCentavos));
 
@@ -125,7 +126,12 @@ const Faturas=()=>{
   if(!cartao||!ciclo)return;
   if(!lancamentos.length){toast({title:'Aviso',description:'Não há lançamentos neste ciclo para fechar a fatura.',variant:'destructive'});return;}
   const faturaPaga=totalFaturaCentavos>0&&totalPagoCentavos>=totalFaturaCentavos;
-  const ultimaDataPagamento=pagamentos.filter(p=>p.origem!=='despesa').map(p=>p.data).filter(Boolean).sort().at(-1)||null;
+  const ultimaDataPagamento=pagamentos
+   .filter(p=>p.origem!=='despesa'||p.lancamento_id)
+   .map(p=>p.data)
+   .filter(Boolean)
+   .sort()
+   .at(-1)||null;
   const payload={user_id:user.id,cartao_id:cartao.id,mes,ano,data_fechamento:ciclo.fim,data_vencimento:dataVencimento,valor_total:totalFatura,status:faturaPaga?'paga':'fechada',data_pagamento:faturaPaga?ultimaDataPagamento:null};
   const r=fatura?await supabase.from('pessoal_faturas').update({...payload,updated_at:new Date().toISOString()}).eq('id',fatura.id):await supabase.from('pessoal_faturas').insert(payload);
   if(r.error)toast({title:'Erro',description:'Não foi possível fechar a fatura.',variant:'destructive'});
