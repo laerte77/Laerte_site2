@@ -1,6 +1,6 @@
 import React,{useState,useEffect,useCallback,useMemo,useRef}from'react';
 import{Plus,Lock,DollarSign,CalendarClock,Receipt,WalletCards,Trash2,Download,RefreshCw}from'lucide-react';
-import{format,addMonths,setDate,subDays}from'date-fns';
+import{format,addMonths,setDate,subDays,getDaysInMonth}from'date-fns';
 import{ptBR}from'date-fns/locale';
 import{supabase}from'@/lib/customSupabaseClient';
 import{getInstallmentValue}from'@/lib/cartaoParcelas';
@@ -25,7 +25,23 @@ const getBRDate=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'
 const money=v=>{const d=String(v??'').replace(/\D/g,'');return d?new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(fromCents(Number(d))):'';};
 const moneyNum=v=>{const d=String(v??'').replace(/\D/g,'');return d?fromCents(Number(d)):0;};
 const brDate=v=>{if(!v)return'-';const m=String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return`${m[3]}/${m[2]}/${m[1]}`;const d=new Date(v);return Number.isNaN(d.getTime())?'-':new Intl.DateTimeFormat('pt-BR',{timeZone:TZ}).format(d);};
-const cicloFatura=(dia,mes,ano)=>{const ref=new Date(ano,mes,1),diaF=Math.min(dia||1,28),inicio=addMonths(setDate(ref,diaF),-1),fim=subDays(setDate(ref,diaF),1);return{inicio:format(inicio,'yyyy-MM-dd'),fim:format(fim,'yyyy-MM-dd')};};
+
+// Calcula o ciclo respeitando o último dia real de cada mês.
+// O fechamento configurado pode ser 29, 30 ou 31.
+const cicloFatura=(dia,mes,ano)=>{
+ const ref=new Date(ano,mes,1);
+ const anterior=addMonths(ref,-1);
+ const diaConfigurado=Math.max(Number(dia)||1,1);
+ const diaInicio=Math.min(diaConfigurado,getDaysInMonth(anterior));
+ const diaFim=Math.min(diaConfigurado,getDaysInMonth(ref));
+ const inicio=setDate(anterior,diaInicio);
+ const fim=subDays(setDate(ref,diaFim),1);
+ return{
+  inicio:format(inicio,'yyyy-MM-dd'),
+  fim:format(fim,'yyyy-MM-dd')
+ };
+};
+
 const STATUS_STYLE={aberta:'bg-amber-500/20 text-amber-400 border-amber-500/40',fechada:'bg-blue-500/20 text-blue-400 border-blue-500/40',paga:'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'};
 
 const StatCard=({label,value,icon:Icon,color='blue'})=>(
@@ -119,7 +135,9 @@ const Faturas=()=>{
 
  const dataVencimento=useMemo(()=>{
   if(!cartao)return null;
-  return format(setDate(new Date(ano,mes,1),Math.min(cartao.dia_vencimento||1,28)),'yyyy-MM-dd');
+  const ref=new Date(ano,mes,1);
+  const dia=Math.min(Math.max(Number(cartao.dia_vencimento)||1,1),getDaysInMonth(ref));
+  return format(setDate(ref,dia),'yyyy-MM-dd');
  },[cartao,mes,ano]);
 
  const fecharFatura=async()=>{
@@ -194,7 +212,7 @@ const Faturas=()=>{
    return;
   }
   const{error}=await supabase.from('pessoal_cartao_pagamentos').delete().eq('id',id).eq('user_id',user.id).is('despesa_id',null).neq('origem','despesa');
-  if(error){toast({title:'Erro',description:'Falha ao remover pagamento manual.',variant:'destructive'});return;}
+  if(error){toast({title:'Erro',description:'Falha ao remover pagamento manual.',variant:'destructive');return;}
   toast({title:'Sucesso',description:'Pagamento manual removido. O status da fatura foi recalculado.'});
   fetchDados();
  };
@@ -326,4 +344,3 @@ const Faturas=()=>{
 };
 
 export default Faturas;
-
