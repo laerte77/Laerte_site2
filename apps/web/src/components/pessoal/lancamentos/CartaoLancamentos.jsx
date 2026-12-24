@@ -55,6 +55,7 @@ const CartaoLancamentos=()=>{
  const[usuarios,setUsuarios]=useState([]);
  const[tiposDespesa,setTiposDespesa]=useState([]);
  const[lancamentos,setLancamentos]=useState([]);
+ const[estornos,setEstornos]=useState({});
  const[searchTerm,setSearchTerm]=useState('');
  const[selectedCartao,setSelectedCartao]=useState('todos');
  const[selectedResponsavel,setSelectedResponsavel]=useState('todos');
@@ -62,6 +63,11 @@ const CartaoLancamentos=()=>{
  const[selectedYear,setSelectedYear]=useState(String(anoAtual));
  const[currentPage,setCurrentPage]=useState(1);
  const[isModalOpen,setIsModalOpen]=useState(false);
+ const[isEstornoOpen,setIsEstornoOpen]=useState(false);
+ const[estornando,setEstornando]=useState(false);
+ const[estornoCompra,setEstornoCompra]=useState(null);
+ const[estornoMotivo,setEstornoMotivo]=useState('');
+ const[estornoData,setEstornoData]=useState(getBRDate());
  const[editingId,setEditingId]=useState(null);
  const[editingCompraId,setEditingCompraId]=useState(null);
 
@@ -119,8 +125,6 @@ const CartaoLancamentos=()=>{
    const mes=parseInt(selectedMonth,10);
    const ano=parseInt(selectedYear,10);
 
-   // Busca o mês anterior para incluir compras que pertencem
-   // à competência selecionada conforme o fechamento do cartão.
    const startDate=format(new Date(ano,mes-1,1),'yyyy-MM-dd');
    const endDate=format(new Date(ano,mes+1,0),'yyyy-MM-dd');
 
@@ -131,8 +135,22 @@ const CartaoLancamentos=()=>{
     q=selectedResponsavel==='sem'?q.is('responsavel_id',null):q.eq('responsavel_id',selectedResponsavel);
    }
 
-   const{data,error}=await q.order('data',{ascending:false});
+   const[{data,error},{data:estornosData,error:estornosError}]=await Promise.all([
+    q.order('data',{ascending:false}),
+    supabase.from('pessoal_cartao_estornos').select('compra_id,status,motivo,data_estorno').eq('user_id',user.id)
+   ]);
+
    if(!mounted.current)return;
+
+   if(estornosError){
+    console.error('Erro ao consultar estornos:',estornosError);
+   }
+
+   const mapaEstornos={};
+   (estornosData||[]).forEach(e=>{
+    if(e.compra_id)mapaEstornos[e.compra_id]=e;
+   });
+   setEstornos(mapaEstornos);
 
    if(error){
     console.error('Erro ao carregar lançamentos do cartão:',error);
@@ -190,6 +208,11 @@ const CartaoLancamentos=()=>{
 
  const openDialog=lanc=>{
   if(lanc){
+   if(lanc.compra_id&&estornos[lanc.compra_id]){
+    toast({title:'Compra estornada',description:'Esta compra não pode mais ser editada.',variant:'destructive'});
+    return;
+   }
+
    const pa=lanc.parcela_atual||1;
    let baseDate=parse(lanc.data,'yyyy-MM-dd',new Date());
    if(pa>1)baseDate=subMonths(baseDate,pa-1);
@@ -211,6 +234,82 @@ const CartaoLancamentos=()=>{
    setFormData({cartao_id:cartoesRef.current[0]?.id||'',data:getBRDate(),descricao:'',valor:'',parcelas:1,categoria:'',responsavel_id:''});
   }
   setIsModalOpen(true);
+ };
+
+ const abrirEstorno=item=>{
+  if(!item.compra_id){
+   toast({title:'Não é possível estornar',description:'Este lançamento não possui identificador de compra. Não é seguro registrar o estorno.',variant:'destructive'});
+   return;
+  }
+
+  if(estornos[item.compra_id]){
+   toast({title:'Compra já estornada',description:'Esta compra já possui um registro de estorno.',variant:'destructive'});
+   return;
+  }
+
+  setEstornoCompra(item);
+  setEstornoMotivo('');
+  setEstornoData(getBRDate());
+  setIsEstornoOpen(true);
+ };
+
+ const fecharEstorno=()=>{
+  if(estornando)return;
+  setIsEstornoOpen(false);
+  setEstornoCompra(null);
+  setEstornoMotivo('');
+  setEstornoData(getBRDate());
+ };
+
+ const confirmarEstorno=async e=>{
+  e.preventDefault();
+
+  if(!estornoCompra?.compra_id){
+   toast({title:'Erro',description:'Não foi possível identificar a compra.',variant:'destructive'});
+   return;
+  }
+
+  if(!estornoMotivo.trim()){
+   toast({title:'Motivo obrigatório',description:'Informe o motivo do estorno.',variant:'destructive'});
+   return;
+  }
+
+  if(!estornoData){
+   toast({title:'Data obrigatória',description:'Informe a data do estorno.',variant:'destructive'});
+   return;
+  }
+
+  setEstornando(true);
+
+  try{
+   const{data,error}=await supabase.rpc('registrar_estorno_cartao',{
+    p_compra_id:estornoCompra.compra_id,
+    p_motivo:estornoMotivo.trim(),
+    p_data_estorno:estornoData
+   });
+
+   if(error)throw error;
+
+   toast({
+    title:'Estorno registrado',
+    description:'A compra foi marcada como estornada. Os registros e pagamentos históricos foram preservados.'
+   });
+
+   setIsEstornoOpen(false);
+   setEstornoCompra(null);
+   setEstornoMotivo('');
+   setEstornoData(getBRDate());
+   await fetchLancamentos();
+  }catch(error){
+   console.error('Erro ao registrar estorno:',error);
+   toast({
+    title:'Não foi possível registrar o estorno',
+    description:error?.message||'Verifique os dados e tente novamente.',
+    variant:'destructive'
+   });
+  }finally{
+   setEstornando(false);
+  }
  };
 
  const handleSubmit=async e=>{
@@ -276,6 +375,11 @@ const CartaoLancamentos=()=>{
  };
 
  const handleDelete=async item=>{
+  if(item.compra_id&&estornos[item.compra_id]){
+   toast({title:'Compra estornada',description:'Não é permitido excluir uma compra estornada.',variant:'destructive'});
+   return;
+  }
+
   let q=supabase.from('pessoal_cartao_lancamentos').delete().eq('user_id',user.id);
   if(item.compra_id)q=q.eq('compra_id',item.compra_id);
   else q=q.eq('id',item.id);
@@ -496,6 +600,45 @@ const CartaoLancamentos=()=>{
     </form>
    </ModalLancamentoPadrao>
 
+   <ModalLancamentoPadrao
+    open={isEstornoOpen}
+    onClose={fecharEstorno}
+    title="Registrar estorno"
+    description="Informe os dados do estorno. A compra e seu histórico serão preservados."
+    icon={RotateCcw}
+    theme="red"
+    footer={
+     <>
+      <Button type="button" variant="outline" onClick={fecharEstorno} disabled={estornando} className="h-11 rounded-xl border-border px-5">Cancelar</Button>
+      <Button type="submit" form="form-estorno-cartao" disabled={estornando} className="h-11 rounded-xl px-6 font-semibold text-white hover:opacity-90" style={{background:RED}}>
+       {estornando?'Registrando...':'Confirmar estorno'}
+      </Button>
+     </>
+    }
+   >
+    <form id="form-estorno-cartao" onSubmit={confirmarEstorno} className="space-y-5">
+     <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
+      <p className="font-semibold text-amber-400">{estornoCompra?.descricao||'Compra selecionada'}</p>
+      <p className="mt-1 text-muted-foreground">Cartão: {estornoCompra?cartaoNome(estornoCompra.cartao_id):'—'}</p>
+      <p className="text-muted-foreground">Valor da compra: {estornoCompra?moeda(estornoCompra.valor):'—'}</p>
+     </div>
+
+     <div className="space-y-2">
+      <Label htmlFor="data-estorno">Data do estorno</Label>
+      <Input id="data-estorno" type="date" value={estornoData} onChange={e=>setEstornoData(e.target.value)} required className="h-11 rounded-xl bg-input"/>
+     </div>
+
+     <div className="space-y-2">
+      <Label htmlFor="motivo-estorno">Motivo do estorno</Label>
+      <Input id="motivo-estorno" value={estornoMotivo} onChange={e=>setEstornoMotivo(e.target.value)} placeholder="Ex.: Compra cancelada ou produto devolvido" required maxLength={500} className="h-11 rounded-xl bg-input"/>
+     </div>
+
+     <p className="text-xs text-muted-foreground">
+      O registro não apaga parcelas nem pagamentos. A resolução financeira do estorno será feita posteriormente, informando reembolso, crédito na fatura ou valor não recuperado.
+     </p>
+    </form>
+   </ModalLancamentoPadrao>
+
    <Card className="border-border bg-card">
     <CardContent className="p-0">
      <ScrollArea className="h-[500px]">
@@ -520,10 +663,17 @@ const CartaoLancamentos=()=>{
           <div className="flex flex-col items-center gap-2 text-muted-foreground"><CreditCard className="h-8 w-8 opacity-40"/><span>Nenhum lançamento encontrado.</span></div>
          </TableCell></TableRow>
         ):(
-         paginated.map(item=>(
-          <TableRow key={item.id} className="transition-colors hover:bg-muted/40">
+         paginated.map(item=>{
+          const estorno=item.compra_id?estornos[item.compra_id]:null;
+          return(
+          <TableRow key={item.id} className={`transition-colors hover:bg-muted/40 ${estorno?'bg-red-500/5':''}`}>
            <TableCell className="p-4 text-sm font-medium">{cartaoNome(item.cartao_id)}</TableCell>
-           <TableCell className="p-4"><span className="font-medium">{item.descricao}</span></TableCell>
+           <TableCell className="p-4">
+            <div className="flex flex-col gap-1">
+             <span className="font-medium">{item.descricao}</span>
+             {estorno&&<Badge variant="destructive" className="w-fit">ESTORNADA</Badge>}
+            </div>
+           </TableCell>
            <TableCell className="p-4">
             {item.responsavel_id?<Badge variant="outline" className="border-border bg-muted/30">{responsavelNome(item.responsavel_id)}</Badge>:<span className="italic text-muted-foreground">—</span>}
            </TableCell>
@@ -535,12 +685,19 @@ const CartaoLancamentos=()=>{
            <TableCell className="p-4 text-right font-bold text-red-500 tabular-nums">{moeda(getInstallmentValue(item.valor,item.parcelas,item.parcela_atual))}</TableCell>
            <TableCell className="p-4">
             <div className="flex justify-center gap-1">
-             <Button variant="ghost" size="icon" onClick={()=>openDialog(item)} className="text-red-400 hover:bg-red-500/10 hover:text-red-300"><Edit className="h-4 w-4"/></Button>
-             <Button variant="ghost" size="icon" onClick={()=>handleDelete(item)} className="text-red-500 hover:bg-red-500/10"><Trash2 className="h-4 w-4"/></Button>
+             {estorno?(
+              <span className="px-2 text-xs text-muted-foreground">Bloqueada</span>
+             ):(
+              <>
+               <Button variant="ghost" size="icon" title="Editar compra" onClick={()=>openDialog(item)} className="text-red-400 hover:bg-red-500/10 hover:text-red-300"><Edit className="h-4 w-4"/></Button>
+               <Button variant="ghost" size="icon" title="Registrar estorno" onClick={()=>abrirEstorno(item)} className="text-amber-500 hover:bg-amber-500/10"><RotateCcw className="h-4 w-4"/></Button>
+               <Button variant="ghost" size="icon" title="Excluir compra" onClick={()=>handleDelete(item)} className="text-red-500 hover:bg-red-500/10"><Trash2 className="h-4 w-4"/></Button>
+              </>
+             )}
             </div>
            </TableCell>
           </TableRow>
-         ))
+         )})
         )}
        </TableBody>
       </Table>
