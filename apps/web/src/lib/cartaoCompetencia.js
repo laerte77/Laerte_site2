@@ -1,33 +1,73 @@
-import { parse, setDate, addMonths } from 'date-fns';
+import { parse, setDate, addMonths, getDaysInMonth } from 'date-fns';
 
-// Retorna a competência { mes, ano } (mês 0-indexado) da fatura à qual pertence
-// uma parcela, com base no dia de fechamento do cartão.
+// Retorna a competência { mes, ano } (mês 0-indexado) da fatura
+// à qual pertence uma parcela, com base no dia de fechamento do cartão.
 //
-// A fatura do mês M cobre o período [fechamento(M-1), fechamento(M) - 1].
-// Logo, uma compra/parcela em D pertence à fatura M+1 quando D >= fechamento
-// do próprio mês de D; caso contrário pertence à fatura do próprio mês.
+// A fatura do mês M cobre o período
+// [fechamento(M-1), fechamento(M) - 1].
 //
-// Ex.: fechamento dia 20 -> compra em 25/08 cai na fatura de SETEMBRO.
+// Uma compra/parcela em D pertence à fatura seguinte quando
+// D >= fechamento do próprio mês.
+//
+// Exemplo:
+// Fechamento dia 15:
+// Compra em 14/01 -> fatura de janeiro.
+// Compra em 15/01 -> fatura de fevereiro.
+//
+// O fechamento é ajustado ao último dia real do mês,
+// respeitando cartões com fechamento 29, 30 ou 31.
+
 export const competenciaFatura = (dataStr, diaFechamento) => {
   if (!dataStr) return null;
+
   let d;
+
   try {
     d = parse(dataStr, 'yyyy-MM-dd', new Date());
   } catch {
     return null;
   }
+
   if (Number.isNaN(d.getTime())) return null;
-  const dia = Math.min(Math.max(parseInt(diaFechamento, 10) || 1, 1), 28);
-  const fechamentoMes = setDate(d, dia); // dia de fechamento do mês de D
+
+  const diaConfigurado = Math.max(
+    parseInt(diaFechamento, 10) || 1,
+    1
+  );
+
+  // Ajusta o fechamento ao último dia real do mês.
+  const dia = Math.min(
+    diaConfigurado,
+    getDaysInMonth(d)
+  );
+
+  const fechamentoMes = setDate(d, dia);
+
   if (d >= fechamentoMes) {
     const proximo = addMonths(d, 1);
-    return { mes: proximo.getMonth(), ano: proximo.getFullYear() };
+
+    return {
+      mes: proximo.getMonth(),
+      ano: proximo.getFullYear()
+    };
   }
-  return { mes: d.getMonth(), ano: d.getFullYear() };
+
+  return {
+    mes: d.getMonth(),
+    ano: d.getFullYear()
+  };
 };
 
-// Verifica se uma parcela pertence à competência (mes, ano) informada.
-export const pertenceCompetencia = (dataStr, diaFechamento, mes, ano) => {
+// Verifica se uma parcela pertence à competência informada.
+export const pertenceCompetencia = (
+  dataStr,
+  diaFechamento,
+  mes,
+  ano
+) => {
   const comp = competenciaFatura(dataStr, diaFechamento);
-  return !!comp && comp.mes === mes && comp.ano === ano;
+
+  return !!comp &&
+    comp.mes === mes &&
+    comp.ano === ano;
 };
