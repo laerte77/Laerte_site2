@@ -78,8 +78,8 @@ const Faturas=()=>{
 
  const cartao=useMemo(()=>cartoes.find(c=>c.id===selectedCartao)||null,[cartoes,selectedCartao]);
 
- // A interface usa meses de 0 a 11; o banco utiliza meses de 1 a 12.
- const mes=Number(selectedMonth),mesBanco=mes+1,ano=Number(selectedYear);
+ // A interface e o banco utilizam meses de 0 a 11.
+ const mes=Number(selectedMonth),ano=Number(selectedYear);
 
  const ciclo=useMemo(()=>cartao?cicloFatura(cartao.dia_fechamento,mes,ano):null,[cartao,mes,ano]);
 
@@ -88,7 +88,7 @@ const Faturas=()=>{
   setLoading(true);
   const[lancRes,fatRes]=await Promise.all([
    supabase.from('pessoal_cartao_lancamentos').select('*').eq('user_id',user.id).eq('cartao_id',selectedCartao).gte('data',ciclo.inicio).lte('data',ciclo.fim).order('data',{ascending:false}),
-   supabase.from('pessoal_faturas').select('*').eq('user_id',user.id).eq('cartao_id',selectedCartao).eq('mes',mesBanco).eq('ano',ano).maybeSingle()
+   supabase.from('pessoal_faturas').select('*').eq('user_id',user.id).eq('cartao_id',selectedCartao).eq('mes',mes).eq('ano',ano).maybeSingle()
   ]);
   if(!mounted.current)return;
   if(lancRes.error){console.error('Erro ao carregar lançamentos:',lancRes.error);toast({title:'Erro',description:'Não foi possível carregar os lançamentos da fatura.',variant:'destructive'});}
@@ -100,7 +100,7 @@ const Faturas=()=>{
    if(mounted.current)setPagamentos(pags||[]);
   }else setPagamentos([]);
   if(mounted.current)setLoading(false);
- },[user,selectedCartao,ciclo,mesBanco,ano,toast]);
+ },[user,selectedCartao,ciclo,mes,ano,toast]);
 
  useEffect(()=>{fetchCartoes()},[fetchCartoes]);
  useEffect(()=>{fetchPessoas()},[fetchPessoas]);
@@ -153,7 +153,7 @@ const Faturas=()=>{
    .filter(Boolean)
    .sort()
    .at(-1)||null;
-  const payload={user_id:user.id,cartao_id:cartao.id,mes:mesBanco,ano,data_fechamento:ciclo.fim,data_vencimento:dataVencimento,valor_total:totalFatura,status:faturaPaga?'paga':'fechada',data_pagamento:faturaPaga?ultimaDataPagamento:null};
+  const payload={user_id:user.id,cartao_id:cartao.id,mes:mes,ano,data_fechamento:ciclo.fim,data_vencimento:dataVencimento,valor_total:totalFatura,status:faturaPaga?'paga':'fechada',data_pagamento:faturaPaga?ultimaDataPagamento:null};
   const r=fatura?await supabase.from('pessoal_faturas').update({...payload,updated_at:new Date().toISOString()}).eq('id',fatura.id):await supabase.from('pessoal_faturas').insert(payload);
   if(r.error)toast({title:'Erro',description:'Não foi possível fechar a fatura.',variant:'destructive'});
   else toast({title:'Sucesso',description:faturaPaga?'Fatura fechada e identificada como paga.':'Fatura fechada.'});
