@@ -1,6 +1,12 @@
 import { supabase } from '@/lib/customSupabaseClient';
 
-export const createUserWithModules = async (email, password, modules, sharingPreferences = {}) => {
+export const createUserWithModules = async (
+  email,
+  password,
+  modules,
+  sharingPreferences = {},
+  nome = ''
+) => {
   try {
     const { data: authData, error: authError } = await supabase.functions.invoke('create-user', {
       body: { email, password, allowed_modules: modules }
@@ -11,43 +17,48 @@ export const createUserWithModules = async (email, password, modules, sharingPre
 
     const { data: usersData, error: usersError } = await supabase.functions.invoke('list-users');
     if (usersError) throw usersError;
-    
+
     const newUser = usersData?.users?.find(u => u.email === email);
-    if (!newUser) throw new Error("Usuário criado, mas não foi possível localizá-lo para vínculo.");
+    if (!newUser) throw new Error('Usuário criado, mas não foi possível localizá-lo para vínculo.');
 
     const { error: dbError } = await supabase
       .from('usuarios_sistema')
-      .insert([
-        {
-          id: newUser.id,
-          email: email,
-          modulos_acesso: modules,
-          data_sharing_preferences: sharingPreferences
-        }
-      ]);
+      .insert([{
+        id: newUser.id,
+        email,
+        modulos_acesso: modules,
+        data_sharing_preferences: sharingPreferences
+      }]);
 
-    if (dbError) {
-      console.error("Erro ao inserir em usuarios_sistema, tentando atualizar profiles:", dbError);
-      throw dbError;
-    }
+    if (dbError) throw dbError;
 
-    await supabase.from('profiles').update({ 
-      allowed_modules: modules,
-      data_sharing_preferences: sharingPreferences
-    }).eq('id', newUser.id);
+    const { error: profileError } = await supabase
+      .from('profiles')
+      .update({
+        nome: nome.trim(),
+        allowed_modules: modules,
+        data_sharing_preferences: sharingPreferences
+      })
+      .eq('id', newUser.id);
+
+    if (profileError) throw profileError;
 
     return { success: true, user: newUser };
   } catch (error) {
-    console.error("Error in createUserWithModules:", error);
+    console.error('Error in createUserWithModules:', error);
     throw error;
   }
 };
 
-export const updateUserModules = async (userId, email, password, modules, sharingPreferences = {}) => {
+export const updateUserModules = async (
+  userId,
+  email,
+  password,
+  modules,
+  sharingPreferences = {},
+  nome
+) => {
   try {
-    console.log(`[AdminUtils] Atualizando módulos para o usuário ${userId}`, modules);
-
-    // 1. Update usuarios_sistema
     const { error: dbError } = await supabase
       .from('usuarios_sistema')
       .update({
@@ -57,29 +68,27 @@ export const updateUserModules = async (userId, email, password, modules, sharin
       })
       .eq('id', userId);
 
-    if (dbError) {
-        console.error("[AdminUtils] Erro ao atualizar usuarios_sistema:", dbError);
-        throw dbError;
+    if (dbError) throw dbError;
+
+    const profileUpdate = {
+      allowed_modules: modules,
+      data_sharing_preferences: sharingPreferences
+    };
+
+    if (typeof nome === 'string') {
+      profileUpdate.nome = nome.trim();
     }
 
-    // 2. Sync with profiles table to ensure consistency
     const { error: profileError } = await supabase
       .from('profiles')
-      .update({ 
-        allowed_modules: modules,
-        data_sharing_preferences: sharingPreferences
-      })
+      .update(profileUpdate)
       .eq('id', userId);
 
-    if (profileError) {
-        console.error("[AdminUtils] Erro ao sincronizar tabela profiles:", profileError);
-        throw profileError;
-    }
+    if (profileError) throw profileError;
 
-    console.log(`[AdminUtils] Permissões atualizadas com sucesso para ${userId}`);
     return { success: true };
   } catch (error) {
-    console.error("Error in updateUserModules:", error);
+    console.error('Error in updateUserModules:', error);
     throw error;
   }
 };
@@ -91,7 +100,7 @@ export const deleteUser = async (userId, force = false) => {
     const supabaseKey = supabase.supabaseKey;
 
     if (!supabaseUrl) {
-      throw new Error("Supabase URL is missing");
+      throw new Error('Supabase URL is missing');
     }
 
     const res = await fetch(`${supabaseUrl}/functions/v1/delete-user-by-id`, {
@@ -110,13 +119,15 @@ export const deleteUser = async (userId, force = false) => {
     }
 
     if (!res.ok) {
-      const body = await res.json().catch(() => ({ error: 'Erro desconhecido ao deletar.' }));
+      const body = await res.json().catch(() => ({
+        error: 'Erro desconhecido ao deletar.'
+      }));
       throw new Error(body.error || 'Falha na comunicação com o servidor ao deletar usuário.');
     }
 
     return { success: true };
   } catch (error) {
-    console.error("Error in deleteUser:", error);
+    console.error('Error in deleteUser:', error);
     throw error;
   }
 };
@@ -129,13 +140,46 @@ export const getAllUsers = async () => {
       .order('criado_em', { ascending: false });
 
     if (error) throw error;
-    return { success: true, users: data };
+
+    const userIds = (data || []).map(user => user.id);
+
+    let profilesById = {};
+
+    if (userIds.length) {
+      const { data: profiles, error: profilesError } = await supabase
+        .from('profiles')
+        .select('id, nome')
+        .in('id', userIds);
+
+      if (profilesError) throw profilesError;
+
+      profilesById = Object.fromEntries(
+        (profiles || []).map(profile => [profile.id, profile])
+      );
+    }
+
+    const users = (data || []).map(user => ({
+      ...user,
+      nome: profilesById[user.id]?.nome || ''
+    }));
+
+    return { success: true, users };
   } catch (error) {
-    console.error("Error in getAllUsers:", error);
-    
+    console.error('Error in getAllUsers:', error);
+
     const { data: edgeData } = await supabase.functions.invoke('list-users');
+
     if (edgeData?.users) {
-        return { success: true, users: edgeData.users.map(u => ({ id: u.id, email: u.email, modulos_acesso: [], data_sharing_preferences: {} })) };
+      return {
+        success: true,
+        users: edgeData.users.map(user => ({
+          id: user.id,
+          email: user.email,
+          nome: '',
+          modulos_acesso: [],
+          data_sharing_preferences: {}
+        }))
+      };
     }
 
     throw error;
