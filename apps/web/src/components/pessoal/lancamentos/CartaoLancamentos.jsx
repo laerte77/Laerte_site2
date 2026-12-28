@@ -70,6 +70,7 @@ const CartaoLancamentos=()=>{
  const[estornoData,setEstornoData]=useState(getBRDate());
  const[editingId,setEditingId]=useState(null);
  const[editingCompraId,setEditingCompraId]=useState(null);
+ const[saving,setSaving]=useState(false);
 
  const[formData,setFormData]=useState(()=>({
   cartao_id:'',
@@ -124,8 +125,7 @@ const CartaoLancamentos=()=>{
   try{
    const mes=parseInt(selectedMonth,10);
    const ano=parseInt(selectedYear,10);
-
-   const startDate=format(new Date(ano,mes-1,1),'yyyy-MM-dd');
+   const startDate=format(new Date(ano,mes,1),'yyyy-MM-dd');
    const endDate=format(new Date(ano,mes+1,0),'yyyy-MM-dd');
 
    let q=supabase.from('pessoal_cartao_lancamentos').select('*').eq('user_id',user.id).gte('data',startDate).lte('data',endDate);
@@ -142,9 +142,7 @@ const CartaoLancamentos=()=>{
 
    if(!mounted.current)return;
 
-   if(estornosError){
-    console.error('Erro ao consultar estornos:',estornosError);
-   }
+   if(estornosError)console.error('Erro ao consultar estornos:',estornosError);
 
    const mapaEstornos={};
    (estornosData||[]).forEach(e=>{
@@ -195,6 +193,42 @@ const CartaoLancamentos=()=>{
  const cartaoNome=id=>cartoes.find(c=>c.id===id)?.nome||'—';
  const responsavelNome=id=>usuarios.find(u=>u.id===id)?.nome||'—';
 
+ const verificarPagamentosCompra=async({compraId,lancamentoId})=>{
+  let ids=[];
+
+  if(compraId){
+   const{data,error}=await supabase
+    .from('pessoal_cartao_lancamentos')
+    .select('id')
+    .eq('user_id',user.id)
+    .eq('compra_id',compraId);
+
+   if(error)throw error;
+   ids=(data||[]).map(x=>x.id);
+  }else if(lancamentoId){
+   ids=[lancamentoId];
+  }
+
+  if(!ids.length)return false;
+
+  const{data,error}=await supabase
+   .from('pessoal_cartao_pagamentos')
+   .select('id')
+   .in('lancamento_id',ids)
+   .limit(1);
+
+  if(error)throw error;
+  return(data||[]).length>0;
+ };
+
+ const avisarCompraComPagamento=()=>{
+  toast({
+   title:'Compra com pagamento registrado',
+   description:'Esta compra possui pelo menos uma parcela paga. Para preservar o histórico financeiro, não é permitido editar ou excluir seus lançamentos.',
+   variant:'destructive'
+  });
+ };
+
  const resetForm=useCallback(()=>{
   setFormData({cartao_id:cartoesRef.current[0]?.id||'',data:getBRDate(),descricao:'',valor:'',parcelas:1,categoria:'',responsavel_id:''});
   setEditingId(null);
@@ -206,10 +240,26 @@ const CartaoLancamentos=()=>{
   resetForm();
  },[resetForm]);
 
- const openDialog=lanc=>{
+ const openDialog=async lanc=>{
   if(lanc){
    if(lanc.compra_id&&estornos[lanc.compra_id]){
     toast({title:'Compra estornada',description:'Esta compra não pode mais ser editada.',variant:'destructive'});
+    return;
+   }
+
+   try{
+    const possuiPagamento=await verificarPagamentosCompra({
+     compraId:lanc.compra_id,
+     lancamentoId:lanc.id
+    });
+
+    if(possuiPagamento){
+     avisarCompraComPagamento();
+     return;
+    }
+   }catch(error){
+    console.error('Erro ao verificar pagamentos da compra:',error);
+    toast({title:'Não foi possível verificar os pagamentos',description:'Por segurança, a edição foi bloqueada. Tente novamente.',variant:'destructive'});
     return;
    }
 
@@ -314,6 +364,8 @@ const CartaoLancamentos=()=>{
 
  const handleSubmit=async e=>{
   e.preventDefault();
+  if(saving)return;
+
   const valorTotal=roundMoney(moneyNum(formData.valor));
 
   if(!formData.cartao_id||!formData.descricao||valorTotal<=0||!formData.data){
@@ -326,6 +378,7 @@ const CartaoLancamentos=()=>{
 
   try{
    baseDate=parse(formData.data,'yyyy-MM-dd',new Date());
+   if(Number.isNaN(baseDate.getTime()))throw new Error('Data inválida.');
   }catch{
    toast({title:'Erro',description:'Data inválida.',variant:'destructive'});
    return;
@@ -346,8 +399,25 @@ const CartaoLancamentos=()=>{
    compra_id:compraId
   }));
 
+  setSaving(true);
+
   try{
    if(editingId){
+    const possuiPagamento=await verificarPagamentosCompra({
+     compraId:editingCompraId,
+     lancamentoId:editingId
+    });
+
+    if(possuiPagamento){
+     avisarCompraComPagamento();
+     return;
+    }
+
+    if(editingCompraId&&estornos[editingCompraId]){
+     toast({title:'Compra estornada',description:'Esta compra não pode mais ser editada.',variant:'destructive'});
+     return;
+    }
+
     let delQ=supabase.from('pessoal_cartao_lancamentos').delete().eq('user_id',user.id);
     if(editingCompraId)delQ=delQ.eq('compra_id',editingCompraId);
     else delQ=delQ.eq('id',editingId);
@@ -367,16 +437,34 @@ const CartaoLancamentos=()=>{
    }
 
    closeModal();
-   fetchLancamentos();
+   await fetchLancamentos();
   }catch(error){
    console.error('Erro ao salvar lançamento:',error);
    toast({title:'Erro',description:error?.message||'Falha ao salvar lançamento.',variant:'destructive'});
+  }finally{
+   setSaving(false);
   }
  };
 
  const handleDelete=async item=>{
   if(item.compra_id&&estornos[item.compra_id]){
    toast({title:'Compra estornada',description:'Não é permitido excluir uma compra estornada.',variant:'destructive'});
+   return;
+  }
+
+  try{
+   const possuiPagamento=await verificarPagamentosCompra({
+    compraId:item.compra_id,
+    lancamentoId:item.id
+   });
+
+   if(possuiPagamento){
+    avisarCompraComPagamento();
+    return;
+   }
+  }catch(error){
+   console.error('Erro ao verificar pagamentos antes da exclusão:',error);
+   toast({title:'Não foi possível verificar os pagamentos',description:'Por segurança, a exclusão foi bloqueada. Tente novamente.',variant:'destructive'});
    return;
   }
 
@@ -390,7 +478,7 @@ const CartaoLancamentos=()=>{
    toast({title:'Erro',description:error.message||'Falha ao remover lançamento.',variant:'destructive'});
   }else{
    toast({title:'Sucesso',description:item.parcelas>1?'Compra removida (todas as parcelas).':'Lançamento removido.'});
-   fetchLancamentos();
+   await fetchLancamentos();
   }
  };
 
@@ -517,8 +605,8 @@ const CartaoLancamentos=()=>{
     theme="red"
     footer={
      <>
-      <Button type="button" variant="outline" onClick={closeModal} className="h-11 rounded-xl border-border px-5">Cancelar</Button>
-      <Button type="submit" form="form-lancamento-cartao" className="h-11 rounded-xl px-6 font-semibold text-white hover:opacity-90" style={{background:RED,boxShadow:'0 0 18px hsl(0 84% 60% / .22)'}}>{editingId?'Salvar Alterações':'Salvar Lançamento'}</Button>
+      <Button type="button" variant="outline" onClick={closeModal} disabled={saving} className="h-11 rounded-xl border-border px-5">Cancelar</Button>
+      <Button type="submit" form="form-lancamento-cartao" disabled={saving} className="h-11 rounded-xl px-6 font-semibold text-white hover:opacity-90" style={{background:RED,boxShadow:'0 0 18px hsl(0 84% 60% / .22)'}}>{saving?'Salvando...':editingId?'Salvar Alterações':'Salvar Lançamento'}</Button>
      </>
     }
    >
@@ -720,3 +808,4 @@ const CartaoLancamentos=()=>{
 };
 
 export default CartaoLancamentos;
+
