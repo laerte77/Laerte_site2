@@ -1,5 +1,5 @@
 import React,{useState,useEffect,useCallback,useMemo,useRef}from'react';
-import{Plus,Lock,DollarSign,CalendarClock,Receipt,WalletCards,Trash2,Download,RefreshCw,TrendingUp}from'lucide-react';
+import{Plus,Lock,DollarSign,CalendarClock,Receipt,WalletCards,Trash2,Download,RefreshCw,TrendingUp,ChevronLeft,ChevronRight}from'lucide-react';
 import{format,addMonths,setDate,subDays,getDaysInMonth}from'date-fns';
 import{ptBR}from'date-fns/locale';
 import{supabase}from'@/lib/customSupabaseClient';
@@ -18,7 +18,7 @@ import{exportToExcel}from'@/lib/ExportUtils';
 import ModalLancamentoPadrao from'@/components/ModalLancamentoPadrao';
 
 const TZ='America/Sao_Paulo',GREEN='hsl(142 71% 45%)';
-const meses=Array.from({length:12},(_,i)=>i),anos=[2024,2025,2026,2027];
+const meses=Array.from({length:12},(_,i)=>i);
 const toCents=v=>Math.round((Number(v)||0)*100);
 const fromCents=v=>(Number(v)||0)/100;
 const roundMoney=v=>fromCents(toCents(v));
@@ -62,6 +62,7 @@ const Faturas=()=>{
  const[creditos,setCreditos]=useState([]);
  const[selectedCartao,setSelectedCartao]=useState('');
  const[selectedPessoa,setSelectedPessoa]=useState('todas');
+ const[selectedSituacao,setSelectedSituacao]=useState('TODAS');
  const[selectedMonth,setSelectedMonth]=useState(String(new Date().getMonth()));
  const[selectedYear,setSelectedYear]=useState(String(new Date().getFullYear()));
  const[isPagamentoOpen,setIsPagamentoOpen]=useState(false);
@@ -93,22 +94,16 @@ const Faturas=()=>{
   if(!user||!selectedCartao||!ciclo)return;
   setLoading(true);
   try{
-   const[lancRes,fatRes]=await Promise.all([
-    supabase.from('pessoal_cartao_lancamentos').select('*')
-     .eq('user_id',user.id).eq('cartao_id',selectedCartao)
-     .gte('data',ciclo.inicio).lte('data',ciclo.fim)
-     .order('data',{ascending:false}),
-    supabase.from('pessoal_faturas').select('*')
-     .eq('user_id',user.id).eq('cartao_id',selectedCartao)
-     .eq('mes',mesBanco).eq('ano',ano).maybeSingle()
-   ]);
+   const{data:fatData,error:fatError}=await supabase.from('pessoal_faturas').select('*').eq('user_id',user.id).eq('cartao_id',selectedCartao).eq('mes',mesBanco).eq('ano',ano).maybeSingle();
    if(!mounted.current)return;
-   if(lancRes.error)throw lancRes.error;
-   if(fatRes.error)throw fatRes.error;
+   if(fatError)throw fatError;
+   const fat=fatData||null;setFatura(fat);
 
-   const fat=fatRes.data||null;
-   setFatura(fat);
-   setLancamentos(lancRes.data||[]);
+   const{data:lancData,error:lancError}=await supabase.from('pessoal_cartao_lancamentos').select('*').eq('user_id',user.id).eq('cartao_id',selectedCartao).order('data',{ascending:false});
+   if(lancError)throw lancError;
+
+   const lancamentosDoCiclo=(lancData||[]).filter(l=>fat?(String(l.fatura_id||'')===String(fat.id)||(!l.fatura_id&&l.data>=ciclo.inicio&&l.data<=ciclo.fim)):(!l.fatura_id&&l.data>=ciclo.inicio&&l.data<=ciclo.fim));
+   setLancamentos(lancamentosDoCiclo);
 
    if(fat){
     const[pagsRes,credRes]=await Promise.all([
@@ -142,7 +137,7 @@ const Faturas=()=>{
  useEffect(()=>{fetchPessoas()},[fetchPessoas]);
  useEffect(()=>{if(selectedCartao)fetchDados()},[selectedCartao,selectedMonth,selectedYear,fetchDados]);
 
- const lancamentosFiltrados=useMemo(()=>{
+ const lancamentosPorPessoa=useMemo(()=>{
   if(selectedPessoa==='todas')return lancamentos;
   if(selectedPessoa==='sem_responsavel')return lancamentos.filter(l=>!l.responsavel_id);
   return lancamentos.filter(l=>String(l.responsavel_id||'')===selectedPessoa);
@@ -157,6 +152,18 @@ const Faturas=()=>{
   if(p.lancamento_id)acc[p.lancamento_id]=(acc[p.lancamento_id]||0)+toCents(p.valor);
   return acc;
  },{}),[pagamentos]);
+
+ const pagamentosPorParcela=pagamentosPorCompra;
+ const situacaoParcela=l=>{
+  const valor=toCents(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual));
+  return(pagamentosPorParcela[l.id]||0)>=valor?'PAGO':'PENDENTE';
+ };
+
+ const lancamentosFiltrados=useMemo(()=>lancamentosPorPessoa.filter(l=>selectedSituacao==='TODAS'||situacaoParcela(l)===selectedSituacao),[lancamentosPorPessoa,selectedSituacao,pagamentosPorParcela]);
+
+ const subtotalFiltradoCentavos=lancamentosPorPessoa.reduce((t,l)=>t+toCents(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual)),0);
+ const totalPagoFiltradoCentavos=lancamentosPorPessoa.reduce((t,l)=>t+Math.min(toCents(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual)),pagamentosPorParcela[l.id]||0),0);
+ const totalPendenteFiltradoCentavos=Math.max(0,subtotalFiltradoCentavos-totalPagoFiltradoCentavos);
 
  const nomePessoaSelecionada=useMemo(()=>{
   if(selectedPessoa==='todas')return'Todas as pessoas';
@@ -282,6 +289,8 @@ const Faturas=()=>{
 
  const status=fatura?.status||'aberta';
  const podeExportar=lancamentosFiltrados.length>0||(selectedPessoa==='todas'&&(pagamentos.length>0||creditos.length>0));
+ const navegarMes=delta=>{const d=new Date(ano,mes+delta,1);setSelectedMonth(String(d.getMonth()));setSelectedYear(String(d.getFullYear()));};
+ const anosDisponiveis=Array.from(new Set([2024,2025,2026,2027,ano-1,ano,ano+1])).sort((a,b)=>a-b);
 
  return(
   <div className="dark-pessoal space-y-4">
@@ -301,20 +310,24 @@ const Faturas=()=>{
    ):(
     <>
      <Card className="border-border bg-card/80">
-      <CardContent className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-5">
+      <CardContent className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-6">
        <div className="space-y-2"><Label className="text-xs">Cartão</Label><Select value={selectedCartao} onValueChange={setSelectedCartao}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card">{cartoes.map(c=><SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent></Select></div>
        <div className="space-y-2"><Label className="text-xs">Mês</Label><Select value={selectedMonth} onValueChange={setSelectedMonth}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card">{meses.map(i=><SelectItem key={i} value={String(i)}>{format(new Date(2024,i,1),'MMMM',{locale:ptBR})}</SelectItem>)}</SelectContent></Select></div>
-       <div className="space-y-2"><Label className="text-xs">Ano</Label><Select value={selectedYear} onValueChange={setSelectedYear}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card">{anos.map(y=><SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent></Select></div>
+       <div className="space-y-2"><Label className="text-xs">Ano</Label><Select value={selectedYear} onValueChange={setSelectedYear}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card">{anosDisponiveis.map(y=><SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent></Select></div>
        <div className="space-y-2"><Label className="text-xs">Pessoa</Label><Select value={selectedPessoa} onValueChange={setSelectedPessoa}><SelectTrigger className="bg-input"><SelectValue placeholder="Todas as pessoas"/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card"><SelectItem value="todas">Todas as pessoas</SelectItem>{pessoas.map(p=><SelectItem key={p.id} value={String(p.id)}>{p.nome}</SelectItem>)}<SelectItem value="sem_responsavel">Sem responsável</SelectItem></SelectContent></Select></div>
-       <div className="flex items-end"><div className="w-full rounded-lg border border-border bg-muted/20 px-3 py-2"><p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Status</p><Badge className={STATUS_STYLE[status]} variant="outline">{status.toUpperCase()}</Badge></div></div>
+       <div className="space-y-2"><Label className="text-xs">Situação das parcelas</Label><Select value={selectedSituacao} onValueChange={setSelectedSituacao}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card"><SelectItem value="TODAS">TODAS</SelectItem><SelectItem value="PAGO">PAGO</SelectItem><SelectItem value="PENDENTE">PENDENTE</SelectItem></SelectContent></Select></div>
+       <div className="flex items-end"><div className="w-full rounded-lg border border-border bg-muted/20 px-3 py-2"><p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Fatura</p><Badge className={STATUS_STYLE[status]} variant="outline">{status.toUpperCase()}</Badge></div></div>
       </CardContent>
      </Card>
 
-     {selectedPessoa!=='todas'&&<div className="rounded-lg border border-blue-500/20 bg-blue-500/5 px-4 py-3 text-sm text-muted-foreground">Exibindo: <strong className="text-foreground">{selectedPessoa==='sem_responsavel'?'Sem responsável':pessoas.find(p=>String(p.id)===selectedPessoa)?.nome||'Pessoa selecionada'}</strong>. O filtro afeta a lista e a exportação dos lançamentos. Total, saldo, pagamentos e créditos continuam considerando a fatura inteira.</div>}
+     {selectedPessoa!=='todas'&&<div className="rounded-lg border border-blue-500/20 bg-blue-500/5 px-4 py-3 text-sm text-muted-foreground">Exibindo: <strong className="text-foreground">{nomePessoaSelecionada}</strong>. O subtotal acompanha a pessoa selecionada; os totais gerais continuam representando a fatura inteira.</div>}
 
-     {cartao&&ciclo&&<div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card/50 px-4 py-3 text-sm text-muted-foreground"><CalendarClock className="h-4 w-4 text-[hsl(var(--neon-pessoal))]"/><span>Ciclo: <strong className="text-foreground">{brDate(ciclo.inicio)} a {brDate(ciclo.fim)}</strong></span><span className="text-border">•</span><span>Vencimento: <strong className="text-foreground">{brDate(dataVencimento)}</strong></span></div>}
+     {cartao&&ciclo&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card/50 px-4 py-3 text-sm text-muted-foreground"><div className="flex flex-wrap items-center gap-2"><CalendarClock className="h-4 w-4 text-[hsl(var(--neon-pessoal))]"/><span>Ciclo: <strong className="text-foreground">{brDate(ciclo.inicio)} a {brDate(ciclo.fim)}</strong></span><span className="text-border">•</span><span>Vencimento: <strong className="text-foreground">{brDate(dataVencimento)}</strong></span></div><div className="flex items-center gap-1"><Button variant="outline" size="icon" className="h-8 w-8" onClick={()=>navegarMes(-1)} aria-label="Mês anterior"><ChevronLeft className="h-4 w-4"/></Button><Button variant="outline" size="icon" className="h-8 w-8" onClick={()=>navegarMes(1)} aria-label="Próximo mês"><ChevronRight className="h-4 w-4"/></Button></div></div>}
 
-     <div className="grid gap-4 md:grid-cols-4">
+     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <StatCard label="Subtotal filtrado" value={moeda(fromCents(subtotalFiltradoCentavos))} icon={Receipt} color="blue"/>
+      <StatCard label="Pago nas parcelas filtradas" value={moeda(fromCents(totalPagoFiltradoCentavos))} icon={DollarSign} color="emerald"/>
+      <StatCard label="Pendente nas parcelas filtradas" value={moeda(fromCents(totalPendenteFiltradoCentavos))} icon={TrendingUp} color="red"/>
       <StatCard label="Total da Fatura" value={moeda(totalFatura)} icon={Receipt} color="red"/>
       <StatCard label="Total Pago" value={moeda(totalPago)} icon={DollarSign} color="emerald"/>
       <StatCard label="Créditos de Estorno" value={moeda(totalCreditos)} icon={TrendingUp} color="blue"/>
@@ -330,9 +343,9 @@ const Faturas=()=>{
 
      <div className="grid gap-4 lg:grid-cols-2">
       <Card className="border-border bg-card"><CardHeader className="pb-3"><CardTitle className="text-base text-red-400">Lançamentos do Ciclo</CardTitle></CardHeader><CardContent className="p-0"><ScrollArea className="h-[360px]"><Table>
-       <TableHeader><TableRow><TableHead>Descrição</TableHead><TableHead>Data</TableHead><TableHead>Parc.</TableHead><TableHead className="text-right">Valor/Parc.</TableHead></TableRow></TableHeader>
+       <TableHeader><TableRow><TableHead>Descrição</TableHead><TableHead>Data</TableHead><TableHead>Parc.</TableHead><TableHead className="text-right">Valor / Pago / Saldo</TableHead></TableRow></TableHeader>
        <TableBody>
-        {loading?<TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">Carregando...</TableCell></TableRow>:lancamentosFiltrados.length===0?<TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">{selectedPessoa==='todas'?'Nenhum lançamento no ciclo.':'Nenhum lançamento encontrado para essa pessoa neste ciclo.'}</TableCell></TableRow>:lancamentosFiltrados.map(l=><TableRow key={l.id} className="hover:bg-muted/50"><TableCell className="font-medium">{l.descricao}</TableCell><TableCell className="text-sm">{brDate(l.data)}</TableCell><TableCell className="text-sm text-muted-foreground">{l.parcela_atual}/{l.parcelas}</TableCell><TableCell className="text-right font-semibold text-red-400">{moeda(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual))}</TableCell></TableRow>)}
+        {loading?<TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">Carregando...</TableCell></TableRow>:lancamentosFiltrados.length===0?<TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">{selectedPessoa==='todas'?'Nenhum lançamento no ciclo.':'Nenhum lançamento encontrado para essa pessoa neste ciclo.'}</TableCell></TableRow>:lancamentosFiltrados.map(l=>{const situacao=situacaoParcela(l),valorParcela=toCents(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual)),pago=Math.min(valorParcela,pagamentosPorParcela[l.id]||0),pendente=Math.max(0,valorParcela-pago);return <TableRow key={l.id} className="hover:bg-muted/50"><TableCell className="font-medium">{l.descricao}<div className="mt-1"><Badge variant="outline" className={situacao==='PAGO'?'border-emerald-500/40 bg-emerald-500/10 text-emerald-400':'border-amber-500/40 bg-amber-500/10 text-amber-400'}>{situacao}</Badge></div></TableCell><TableCell className="text-sm">{brDate(l.data)}</TableCell><TableCell className="text-sm text-muted-foreground">{l.parcela_atual}/{l.parcelas}</TableCell><TableCell className="text-right font-semibold text-red-400">{moeda(fromCents(valorParcela))}<div className="text-[11px] font-normal text-muted-foreground">Pago {moeda(fromCents(pago))} • Falta {moeda(fromCents(pendente))}</div></TableCell></TableRow>})}
        </TableBody>
       </Table></ScrollArea></CardContent></Card>
 
