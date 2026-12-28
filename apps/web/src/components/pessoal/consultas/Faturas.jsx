@@ -43,11 +43,18 @@ const cicloFatura=(dia,mes,ano)=>{
 const STATUS_STYLE={aberta:'bg-amber-500/20 text-amber-400 border-amber-500/40',fechada:'bg-blue-500/20 text-blue-400 border-blue-500/40',paga:'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'};
 
 const StatCard=({label,value,icon:Icon,color='blue'})=>(
- <Card className={`border-${color}-500/20 bg-gradient-to-br from-${color}-500/10 to-${color}-700/10`}>
-  <CardContent className="p-4"><div className="flex items-center gap-3">
-   <div className={`flex h-10 w-10 items-center justify-center rounded-xl bg-${color}-500/10`}><Icon className={`h-5 w-5 text-${color}-400`}/></div>
-   <div className="min-w-0"><p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p><p className={`mt-1 truncate text-xl font-bold text-${color}-400`}>{value}</p></div>
-  </div></CardContent>
+ <Card className={`self-start border-${color}-500/20 bg-gradient-to-br from-${color}-500/10 to-${color}-700/10`}>
+  <CardContent className="p-3">
+   <div className="flex items-center gap-3">
+    <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-${color}-500/10`}>
+     <Icon className={`h-4 w-4 text-${color}-400`}/>
+    </div>
+    <div className="min-w-0">
+     <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
+     <p className={`mt-1 truncate text-lg font-bold text-${color}-400`}>{value}</p>
+    </div>
+   </div>
+  </CardContent>
  </Card>
 );
 
@@ -87,60 +94,38 @@ const Faturas=()=>{
 
  const cartao=useMemo(()=>cartoes.find(c=>c.id===selectedCartao)||null,[cartoes,selectedCartao]);
  const mes=Number(selectedMonth),ano=Number(selectedYear);
-
- // Em 2026 o banco ainda utiliza mês zero-based.
- // A partir de 2027, o banco utiliza mês de 1 a 12.
  const mesBanco=ano<=2026?mes:mes+1;
-
  const ciclo=useMemo(()=>cartao?cicloFatura(cartao.dia_fechamento,mes,ano):null,[cartao,mes,ano]);
 
  const fetchDados=useCallback(async()=>{
   if(!user||!selectedCartao||!ciclo)return;
   setLoading(true);
   try{
-   const{data:fatData,error:fatError}=await supabase
-    .from('pessoal_faturas')
-    .select('*')
-    .eq('user_id',user.id)
-    .eq('cartao_id',selectedCartao)
-    .eq('mes',mesBanco)
-    .eq('ano',ano)
-    .maybeSingle();
+   const{data:fatData,error:fatError}=await supabase.from('pessoal_faturas').select('*')
+    .eq('user_id',user.id).eq('cartao_id',selectedCartao).eq('mes',mesBanco).eq('ano',ano).maybeSingle();
 
    if(!mounted.current)return;
    if(fatError)throw fatError;
-
    const fat=fatData||null;
    setFatura(fat);
 
-   const{data:lancData,error:lancError}=await supabase
-    .from('pessoal_cartao_lancamentos')
-    .select('*')
-    .eq('user_id',user.id)
-    .eq('cartao_id',selectedCartao)
-    .gte('data',ciclo.inicio)
-    .lte('data',ciclo.fim)
-    .order('data',{ascending:false});
+   const{data:lancData,error:lancError}=await supabase.from('pessoal_cartao_lancamentos').select('*')
+    .eq('user_id',user.id).eq('cartao_id',selectedCartao)
+    .gte('data',ciclo.inicio).lte('data',ciclo.fim).order('data',{ascending:false});
 
    if(lancError)throw lancError;
-
    const lancamentosDoCiclo=lancData||[];
    setLancamentos(lancamentosDoCiclo);
 
-   const idsLancamentos=lancamentosDoCiclo.map(l=>l.id);
-
    if(fat){
+    const idsLancamentos=lancamentosDoCiclo.map(l=>l.id);
     const[pagsRes,credRes]=await Promise.all([
      supabase.from('pessoal_cartao_pagamentos')
       .select('id,user_id,fatura_id,valor,data,forma_pagamento,despesa_id,responsavel_id,lancamento_id,origem')
-      .eq('fatura_id',fat.id)
-      .order('data',{ascending:false}),
-
+      .eq('fatura_id',fat.id).order('data',{ascending:false}),
      supabase.from('pessoal_cartao_estorno_resolucoes')
       .select('id,estorno_id,tipo,valor,data_resolucao,fatura_id,observacao')
-      .eq('fatura_id',fat.id)
-      .eq('tipo','credito')
-      .order('data_resolucao',{ascending:false})
+      .eq('fatura_id',fat.id).eq('tipo','credito').order('data_resolucao',{ascending:false})
     ]);
 
     if(pagsRes.error)throw pagsRes.error;
@@ -149,31 +134,19 @@ const Faturas=()=>{
     let pagamentosCiclo=pagsRes.data||[];
 
     if(idsLancamentos.length){
-     const{data:pagParcelas,error:erroParcelas}=await supabase
-      .from('pessoal_cartao_pagamentos')
+     const{data:pagParcelas,error:erroParcelas}=await supabase.from('pessoal_cartao_pagamentos')
       .select('id,user_id,fatura_id,valor,data,forma_pagamento,despesa_id,responsavel_id,lancamento_id,origem')
-      .in('lancamento_id',idsLancamentos)
-      .order('data',{ascending:false});
+      .in('lancamento_id',idsLancamentos).order('data',{ascending:false});
 
      if(erroParcelas)throw erroParcelas;
-
      const mapa=new Map();
-
-     [...pagamentosCiclo,...(pagParcelas||[])].forEach(p=>{
-      mapa.set(p.id,p);
-     });
-
-     pagamentosCiclo=Array.from(mapa.values()).filter(p=>
-      !p.lancamento_id||idsLancamentos.includes(p.lancamento_id)
-     );
+     [...pagamentosCiclo,...(pagParcelas||[])].forEach(p=>mapa.set(p.id,p));
+     pagamentosCiclo=Array.from(mapa.values()).filter(p=>!p.lancamento_id||idsLancamentos.includes(p.lancamento_id));
     }else{
      pagamentosCiclo=pagamentosCiclo.filter(p=>!p.lancamento_id);
     }
 
-    if(mounted.current){
-     setPagamentos(pagamentosCiclo);
-     setCreditos(credRes.data||[]);
-    }
+    if(mounted.current){setPagamentos(pagamentosCiclo);setCreditos(credRes.data||[]);}
    }else{
     setPagamentos([]);
     setCreditos([]);
@@ -208,38 +181,9 @@ const Faturas=()=>{
   return acc;
  },{}),[pagamentos]);
 
- const pagamentosPorParcela=pagamentosPorCompra;
-
- const situacaoParcela=l=>{
-  const valor=toCents(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual));
-  return(pagamentosPorParcela[l.id]||0)>=valor?'PAGO':'PENDENTE';
- };
-
- const lancamentosFiltrados=useMemo(()=>lancamentosPorPessoa.filter(l=>selectedSituacao==='TODAS'||situacaoParcela(l)===selectedSituacao),[lancamentosPorPessoa,selectedSituacao,pagamentosPorParcela]);
-
- const subtotalFiltradoCentavos=lancamentosPorPessoa.reduce((t,l)=>t+toCents(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual)),0);
-
- const totalPagoFiltradoCentavos=lancamentosPorPessoa.reduce((t,l)=>t+Math.min(
-  toCents(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual)),
-  pagamentosPorParcela[l.id]||0
- ),0);
-
- const totalPendenteFiltradoCentavos=Math.max(0,subtotalFiltradoCentavos-totalPagoFiltradoCentavos);
-
- const nomePessoaSelecionada=useMemo(()=>{
-  if(selectedPessoa==='todas')return'Todas as pessoas';
-  if(selectedPessoa==='sem_responsavel')return'Sem responsável';
-  return pessoas.find(p=>String(p.id)===selectedPessoa)?.nome||'Pessoa selecionada';
- },[selectedPessoa,pessoas]);
-
  const totalFaturaCentavos=lancamentos.reduce((t,l)=>t+toCents(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual)),0);
-
- const totalPagoCentavos=pagamentos.reduce((t,p)=>
-  t+((p.origem!=='despesa'||p.lancamento_id)?toCents(p.valor):0),0
- );
-
+ const totalPagoCentavos=pagamentos.reduce((t,p)=>t+((p.origem!=='despesa'||p.lancamento_id)?toCents(p.valor):0),0);
  const totalCreditosCentavos=creditos.reduce((t,c)=>t+toCents(c.valor),0);
-
  const totalFatura=fromCents(totalFaturaCentavos);
  const totalPago=fromCents(totalPagoCentavos);
  const totalCreditos=fromCents(totalCreditosCentavos);
@@ -248,6 +192,29 @@ const Faturas=()=>{
  const saldoRestante=fromCents(saldoCentavos);
  const progresso=totalLiquidoCentavos>0?Math.min(100,Math.round((totalPagoCentavos/totalLiquidoCentavos)*100)):0;
  const quitada=totalLiquidoCentavos===0||(totalPagoCentavos>=totalLiquidoCentavos&&totalLiquidoCentavos>0);
+
+ // Pagamento geral só quita visualmente todas as parcelas quando a fatura inteira foi paga.
+ const faturaPagaIntegralmente=totalFaturaCentavos>0&&totalPagoCentavos>=totalLiquidoCentavos&&totalLiquidoCentavos>0;
+
+ const valorParcela=l=>toCents(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual));
+ const valorPagoParcela=l=>{
+  const valor=valorParcela(l);
+  if(faturaPagaIntegralmente)return valor;
+  return Math.min(valor,pagamentosPorCompra[l.id]||0);
+ };
+ const situacaoParcela=l=>valorPagoParcela(l)>=valorParcela(l)?'PAGO':'PENDENTE';
+
+ const lancamentosFiltrados=useMemo(()=>lancamentosPorPessoa.filter(l=>selectedSituacao==='TODAS'||situacaoParcela(l)===selectedSituacao),[lancamentosPorPessoa,selectedSituacao,pagamentosPorCompra,faturaPagaIntegralmente]);
+
+ const subtotalFiltradoCentavos=lancamentosPorPessoa.reduce((t,l)=>t+valorParcela(l),0);
+ const totalPagoFiltradoCentavos=lancamentosPorPessoa.reduce((t,l)=>t+valorPagoParcela(l),0);
+ const totalPendenteFiltradoCentavos=Math.max(0,subtotalFiltradoCentavos-totalPagoFiltradoCentavos);
+
+ const nomePessoaSelecionada=useMemo(()=>{
+  if(selectedPessoa==='todas')return'Todas as pessoas';
+  if(selectedPessoa==='sem_responsavel')return'Sem responsável';
+  return pessoas.find(p=>String(p.id)===selectedPessoa)?.nome||'Pessoa selecionada';
+ },[selectedPessoa,pessoas]);
 
  const dataVencimento=useMemo(()=>{
   if(!cartao)return null;
@@ -262,31 +229,20 @@ const Faturas=()=>{
    toast({title:'Aviso',description:'Não há lançamentos ou créditos neste ciclo para fechar a fatura.',variant:'destructive'});
    return;
   }
-
-  const faturaPaga=quitada;
   const ultimaDataPagamento=pagamentos.filter(p=>p.origem!=='despesa'||p.lancamento_id).map(p=>p.data).filter(Boolean).sort().at(-1)||null;
   const ultimaDataCredito=creditos.map(c=>c.data_resolucao).filter(Boolean).sort().at(-1)||null;
   const dataPagamento=[ultimaDataPagamento,ultimaDataCredito].filter(Boolean).sort().at(-1)||null;
-
   const payload={
-   user_id:user.id,
-   cartao_id:cartao.id,
-   mes:mesBanco,
-   ano,
-   data_fechamento:ciclo.fim,
-   data_vencimento:dataVencimento,
-   valor_total:totalFatura,
-   status:faturaPaga?'paga':'fechada',
-   data_pagamento:faturaPaga?dataPagamento:null
+   user_id:user.id,cartao_id:cartao.id,mes:mesBanco,ano,
+   data_fechamento:ciclo.fim,data_vencimento:dataVencimento,
+   valor_total:totalFatura,status:quitada?'paga':'fechada',
+   data_pagamento:quitada?dataPagamento:null
   };
-
   const r=fatura
    ?await supabase.from('pessoal_faturas').update({...payload,updated_at:new Date().toISOString()}).eq('id',fatura.id)
    :await supabase.from('pessoal_faturas').insert(payload);
-
   if(r.error)toast({title:'Erro',description:r.error.message||'Não foi possível fechar a fatura.',variant:'destructive'});
-  else toast({title:'Sucesso',description:faturaPaga?'Fatura fechada e identificada como paga.':'Fatura fechada.'});
-
+  else toast({title:'Sucesso',description:quitada?'Fatura fechada e identificada como paga.':'Fatura fechada.'});
   await fetchDados();
  };
 
@@ -298,10 +254,7 @@ const Faturas=()=>{
  };
 
  const openPagamento=()=>{
-  if(saldoCentavos<=0){
-   toast({title:'Fatura quitada',description:'Não existe saldo pendente para receber pagamento.',variant:'destructive'});
-   return;
-  }
+  if(saldoCentavos<=0){toast({title:'Fatura quitada',description:'Não existe saldo pendente para receber pagamento.',variant:'destructive'});return;}
   setPagForm({...initialPagamento(),valor:money(saldoCentavos)});
   setIsPagamentoOpen(true);
  };
@@ -309,140 +262,63 @@ const Faturas=()=>{
  const selecionarCompraPagamento=id=>{
   const compra=comprasOutrasPessoas.find(l=>String(l.id)===String(id));
   if(!compra){setPagForm(prev=>({...prev,lancamento_id:''}));return;}
-  const valorCompra=toCents(getInstallmentValue(compra.valor,compra.parcelas,compra.parcela_atual));
-  const saldoCompra=Math.max(0,valorCompra-(pagamentosPorCompra[compra.id]||0));
+  const saldoCompra=Math.max(0,valorParcela(compra)-(pagamentosPorCompra[compra.id]||0));
   setPagForm(prev=>({...prev,lancamento_id:String(compra.id),responsavel_id:String(compra.responsavel_id),valor:money(Math.min(saldoCompra,saldoCentavos))}));
  };
 
  const closePagamento=()=>{setIsPagamentoOpen(false);setPagForm(initialPagamento());};
 
  const salvarPagamento=async()=>{
-  if(!fatura){
-   toast({title:'Erro',description:'Feche a fatura antes de registrar pagamentos.',variant:'destructive'});
-   return;
-  }
-
+  if(!fatura){toast({title:'Erro',description:'Feche a fatura antes de registrar pagamentos.',variant:'destructive'});return;}
   const valor=roundMoney(moneyNum(pagForm.valor)),valorCentavos=toCents(valor);
-
-  if(valorCentavos<=0){
-   toast({title:'Erro',description:'Informe um valor válido.',variant:'destructive'});
-   return;
-  }
-
-  if(valorCentavos>saldoCentavos){
-   toast({title:'Valor acima do saldo',description:`O pagamento não pode ultrapassar ${moeda(saldoRestante)}.`,variant:'destructive'});
-   return;
-  }
+  if(valorCentavos<=0){toast({title:'Erro',description:'Informe um valor válido.',variant:'destructive'});return;}
+  if(valorCentavos>saldoCentavos){toast({title:'Valor acima do saldo',description:`O pagamento não pode ultrapassar ${moeda(saldoRestante)}.`,variant:'destructive'});return;}
 
   const compraVinculada=pagForm.lancamento_id?comprasOutrasPessoas.find(l=>String(l.id)===String(pagForm.lancamento_id)):null;
-
-  if(pagForm.lancamento_id&&!compraVinculada){
-   toast({title:'Compra inválida',description:'A compra selecionada não pertence às outras pessoas desta fatura.',variant:'destructive'});
-   return;
-  }
-
-  if(pagForm.responsavel_id&&!pessoasComComprasNaFatura.some(p=>String(p.id)===String(pagForm.responsavel_id))){
-   toast({title:'Responsável inválido',description:'Selecione uma das outras pessoas com compras nesta fatura.',variant:'destructive'});
-   return;
-  }
+  if(pagForm.lancamento_id&&!compraVinculada){toast({title:'Compra inválida',description:'A compra selecionada não pertence às outras pessoas desta fatura.',variant:'destructive'});return;}
+  if(pagForm.responsavel_id&&!pessoasComComprasNaFatura.some(p=>String(p.id)===String(pagForm.responsavel_id))){toast({title:'Responsável inválido',description:'Selecione uma das outras pessoas com compras nesta fatura.',variant:'destructive'});return;}
 
   if(compraVinculada){
-   const valorCompra=toCents(getInstallmentValue(compraVinculada.valor,compraVinculada.parcelas,compraVinculada.parcela_atual));
-   const saldoCompra=Math.max(0,valorCompra-(pagamentosPorCompra[compraVinculada.id]||0));
-
-   if(!pagForm.responsavel_id||String(pagForm.responsavel_id)!==String(compraVinculada.responsavel_id)){
-    toast({title:'Responsável divergente',description:'O responsável deve corresponder à pessoa da compra selecionada.',variant:'destructive'});
-    return;
-   }
-
-   if(valorCentavos>saldoCompra){
-    toast({title:'Valor acima do saldo da compra',description:`O saldo disponível desta compra é ${moeda(fromCents(saldoCompra))}.`,variant:'destructive'});
-    return;
-   }
+   const saldoCompra=Math.max(0,valorParcela(compraVinculada)-(pagamentosPorCompra[compraVinculada.id]||0));
+   if(!pagForm.responsavel_id||String(pagForm.responsavel_id)!==String(compraVinculada.responsavel_id)){toast({title:'Responsável divergente',description:'O responsável deve corresponder à pessoa da compra selecionada.',variant:'destructive'});return;}
+   if(valorCentavos>saldoCompra){toast({title:'Valor acima do saldo da compra',description:`O saldo disponível desta compra é ${moeda(fromCents(saldoCompra))}.`,variant:'destructive'});return;}
   }
 
   try{
    const{error}=await supabase.from('pessoal_cartao_pagamentos').insert({
-    user_id:user.id,
-    fatura_id:fatura.id,
-    valor,
-    data:pagForm.data,
-    forma_pagamento:pagForm.forma_pagamento,
-    despesa_id:null,
-    responsavel_id:pagForm.responsavel_id||null,
-    lancamento_id:compraVinculada?.id||null
+    user_id:user.id,fatura_id:fatura.id,valor,data:pagForm.data,forma_pagamento:pagForm.forma_pagamento,
+    despesa_id:null,responsavel_id:pagForm.responsavel_id||null,lancamento_id:compraVinculada?.id||null
    });
-
    if(error)throw error;
-
    toast({title:'Sucesso',description:compraVinculada?'Pagamento registrado e vinculado à compra de '+(pessoas.find(p=>String(p.id)===String(compraVinculada.responsavel_id))?.nome||'outra pessoa')+'.':'Pagamento manual registrado com sucesso.'});
    closePagamento();
    await fetchDados();
-  }catch(error){
-   toast({title:'Erro',description:error.message||'Não foi possível registrar o pagamento.',variant:'destructive'});
-  }
+  }catch(error){toast({title:'Erro',description:error.message||'Não foi possível registrar o pagamento.',variant:'destructive'});}
  };
 
  const excluirPagamento=async id=>{
   const pagamento=pagamentos.find(p=>p.id===id);
   if(!pagamento)return;
-
   if(pagamento.origem==='despesa'||pagamento.despesa_id){
    toast({title:'Pagamento vinculado',description:'Este registro veio de Despesas e faz parte do histórico da compra. Edite ou exclua a despesa de origem para manter a sincronização.',variant:'destructive'});
    return;
   }
-
-  const{error}=await supabase.from('pessoal_cartao_pagamentos')
-   .delete()
-   .eq('id',id)
-   .eq('user_id',user.id)
-   .is('despesa_id',null)
-   .neq('origem','despesa');
-
-  if(error){
-   toast({title:'Erro',description:'Falha ao remover pagamento manual.',variant:'destructive'});
-   return;
-  }
-
+  const{error}=await supabase.from('pessoal_cartao_pagamentos').delete().eq('id',id).eq('user_id',user.id).is('despesa_id',null).neq('origem','despesa');
+  if(error){toast({title:'Erro',description:'Falha ao remover pagamento manual.',variant:'destructive'});return;}
   toast({title:'Sucesso',description:'Pagamento manual removido. O status da fatura foi recalculado.'});
   await fetchDados();
  };
 
  const handleExport=()=>{
   const exportarPagamentos=selectedPessoa==='todas';
-
   if(!lancamentosFiltrados.length&&(!exportarPagamentos||!pagamentos.length)){
-   toast({title:'Aviso',description:'Nenhum dado para exportar com o filtro selecionado.',variant:'destructive'});
-   return;
+   toast({title:'Aviso',description:'Nenhum dado para exportar com o filtro selecionado.',variant:'destructive'});return;
   }
-
   const dados=[
-   ...lancamentosFiltrados.map(l=>({
-    Tipo:'Lançamento',
-    Pessoa:pessoas.find(p=>String(p.id)===String(l.responsavel_id))?.nome||'Sem responsável',
-    Data:brDate(l.data),
-    Descrição:l.descricao||'-',
-    Parcela:`${l.parcela_atual||0}/${l.parcelas||0}`,
-    Valor:roundMoney(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual))
-   })),
-   ...(exportarPagamentos?pagamentos.map(p=>({
-    Tipo:p.origem==='despesa'?'Lançamento via Despesas':p.lancamento_id?'Pagamento de compra':'Pagamento manual',
-    Pessoa:p.responsavel_id?pessoas.find(x=>String(x.id)===String(p.responsavel_id))?.nome||'Pessoa removida':'Fatura geral',
-    Data:brDate(p.data),
-    Descrição:p.forma_pagamento||'-',
-    Parcela:'-',
-    Valor:roundMoney(p.valor)
-   })):[]),
-   ...(exportarPagamentos?creditos.map(c=>({
-    Tipo:'Crédito de estorno',
-    Pessoa:'Fatura',
-    Data:brDate(c.data_resolucao),
-    Descrição:c.observacao||'Crédito de estorno',
-    Parcela:'-',
-    Valor:roundMoney(c.valor)
-   })):[])
+   ...lancamentosFiltrados.map(l=>({Tipo:'Lançamento',Pessoa:pessoas.find(p=>String(p.id)===String(l.responsavel_id))?.nome||'Sem responsável',Data:brDate(l.data),Descrição:l.descricao||'-',Parcela:`${l.parcela_atual||0}/${l.parcelas||0}`,Valor:roundMoney(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual))})),
+   ...(exportarPagamentos?pagamentos.map(p=>({Tipo:p.origem==='despesa'?'Lançamento via Despesas':p.lancamento_id?'Pagamento de compra':'Pagamento manual',Pessoa:p.responsavel_id?pessoas.find(x=>String(x.id)===String(p.responsavel_id))?.nome||'Pessoa removida':'Fatura geral',Data:brDate(p.data),Descrição:p.forma_pagamento||'-',Parcela:'-',Valor:roundMoney(p.valor)})):[]),
+   ...(exportarPagamentos?creditos.map(c=>({Tipo:'Crédito de estorno',Pessoa:'Fatura',Data:brDate(c.data_resolucao),Descrição:c.observacao||'Crédito de estorno',Parcela:'-',Valor:roundMoney(c.valor)})):[])
   ];
-
   exportToExcel(dados,'Fatura_Cartao','Fatura');
  };
 
@@ -450,6 +326,7 @@ const Faturas=()=>{
  const podeExportar=lancamentosFiltrados.length>0||(selectedPessoa==='todas'&&(pagamentos.length>0||creditos.length>0));
  const navegarMes=delta=>{const d=new Date(ano,mes+delta,1);setSelectedMonth(String(d.getMonth()));setSelectedYear(String(d.getFullYear()));};
  const anosDisponiveis=Array.from(new Set([2024,2025,2026,2027,ano-1,ano,ano+1])).sort((a,b)=>a-b);
+ const tituloFatura=format(new Date(ano,mes,1),'MMMM/yyyy',{locale:ptBR}).toUpperCase();
 
  return(
   <div className="dark-pessoal space-y-4">
@@ -471,80 +348,32 @@ const Faturas=()=>{
    </div>
 
    {cartoes.length===0?(
-    <Card className="border-border bg-card">
-     <CardContent className="p-12 text-center text-muted-foreground"><Receipt className="mx-auto mb-3 h-12 w-12 opacity-50"/><p>Cadastre um cartão para gerenciar faturas.</p></CardContent>
-    </Card>
+    <Card className="border-border bg-card"><CardContent className="p-12 text-center text-muted-foreground"><Receipt className="mx-auto mb-3 h-12 w-12 opacity-50"/><p>Cadastre um cartão para gerenciar faturas.</p></CardContent></Card>
    ):(
     <>
      <Card className="border-border bg-card/80">
       <CardContent className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-6">
-       <div className="space-y-2">
-        <Label className="text-xs">Cartão</Label>
-        <Select value={selectedCartao} onValueChange={setSelectedCartao}>
-         <SelectTrigger className="bg-input"><SelectValue/></SelectTrigger>
-         <SelectContent className="dark-pessoal border-border bg-card">
-          {cartoes.map(c=><SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}
-         </SelectContent>
-        </Select>
-       </div>
-       <div className="space-y-2">
-        <Label className="text-xs">Mês</Label>
-        <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-         <SelectTrigger className="bg-input"><SelectValue/></SelectTrigger>
-         <SelectContent className="dark-pessoal border-border bg-card">
-          {meses.map(i=><SelectItem key={i} value={String(i)}>{format(new Date(2024,i,1),'MMMM',{locale:ptBR})}</SelectItem>)}
-         </SelectContent>
-        </Select>
-       </div>
-       <div className="space-y-2">
-        <Label className="text-xs">Ano</Label>
-        <Select value={selectedYear} onValueChange={setSelectedYear}>
-         <SelectTrigger className="bg-input"><SelectValue/></SelectTrigger>
-         <SelectContent className="dark-pessoal border-border bg-card">
-          {anosDisponiveis.map(y=><SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
-         </SelectContent>
-        </Select>
-       </div>
-       <div className="space-y-2">
-        <Label className="text-xs">Pessoa</Label>
-        <Select value={selectedPessoa} onValueChange={setSelectedPessoa}>
-         <SelectTrigger className="bg-input"><SelectValue placeholder="Todas as pessoas"/></SelectTrigger>
-         <SelectContent className="dark-pessoal border-border bg-card">
-          <SelectItem value="todas">Todas as pessoas</SelectItem>
-          {pessoas.map(p=><SelectItem key={p.id} value={String(p.id)}>{p.nome}</SelectItem>)}
-          <SelectItem value="sem_responsavel">Sem responsável</SelectItem>
-         </SelectContent>
-        </Select>
-       </div>
-       <div className="space-y-2">
-        <Label className="text-xs">Situação das parcelas</Label>
-        <Select value={selectedSituacao} onValueChange={setSelectedSituacao}>
-         <SelectTrigger className="bg-input"><SelectValue/></SelectTrigger>
-         <SelectContent className="dark-pessoal border-border bg-card">
-          <SelectItem value="TODAS">TODAS</SelectItem>
-          <SelectItem value="PAGO">PAGO</SelectItem>
-          <SelectItem value="PENDENTE">PENDENTE</SelectItem>
-         </SelectContent>
-        </Select>
-       </div>
-       <div className="flex items-end">
-        <div className="w-full rounded-lg border border-border bg-muted/20 px-3 py-2">
-         <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Fatura</p>
-         <Badge className={STATUS_STYLE[status]} variant="outline">{status.toUpperCase()}</Badge>
-        </div>
-       </div>
+       <div className="space-y-2"><Label className="text-xs">Cartão</Label><Select value={selectedCartao} onValueChange={setSelectedCartao}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card">{cartoes.map(c=><SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent></Select></div>
+       <div className="space-y-2"><Label className="text-xs">Mês</Label><Select value={selectedMonth} onValueChange={setSelectedMonth}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card">{meses.map(i=><SelectItem key={i} value={String(i)}>{format(new Date(2024,i,1),'MMMM',{locale:ptBR})}</SelectItem>)}</SelectContent></Select></div>
+       <div className="space-y-2"><Label className="text-xs">Ano</Label><Select value={selectedYear} onValueChange={setSelectedYear}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card">{anosDisponiveis.map(y=><SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent></Select></div>
+       <div className="space-y-2"><Label className="text-xs">Pessoa</Label><Select value={selectedPessoa} onValueChange={setSelectedPessoa}><SelectTrigger className="bg-input"><SelectValue placeholder="Todas as pessoas"/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card"><SelectItem value="todas">Todas as pessoas</SelectItem>{pessoas.map(p=><SelectItem key={p.id} value={String(p.id)}>{p.nome}</SelectItem>)}<SelectItem value="sem_responsavel">Sem responsável</SelectItem></SelectContent></Select></div>
+       <div className="space-y-2"><Label className="text-xs">Situação das parcelas</Label><Select value={selectedSituacao} onValueChange={setSelectedSituacao}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card"><SelectItem value="TODAS">TODAS</SelectItem><SelectItem value="PAGO">PAGO</SelectItem><SelectItem value="PENDENTE">PENDENTE</SelectItem></SelectContent></Select></div>
+       <div className="flex items-end"><div className="w-full rounded-lg border border-border bg-muted/20 px-3 py-2"><p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Fatura</p><Badge className={STATUS_STYLE[status]} variant="outline">{status.toUpperCase()}</Badge></div></div>
       </CardContent>
      </Card>
 
      {selectedPessoa!=='todas'&&<div className="rounded-lg border border-blue-500/20 bg-blue-500/5 px-4 py-3 text-sm text-muted-foreground">Exibindo: <strong className="text-foreground">{nomePessoaSelecionada}</strong>. O subtotal acompanha a pessoa selecionada; os totais gerais continuam representando a fatura inteira.</div>}
 
      {cartao&&ciclo&&(
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card/50 px-4 py-3 text-sm text-muted-foreground">
-       <div className="flex flex-wrap items-center gap-2">
-        <CalendarClock className="h-4 w-4 text-[hsl(var(--neon-pessoal))]"/>
-        <span>Ciclo: <strong className="text-foreground">{brDate(ciclo.inicio)} a {brDate(ciclo.fim)}</strong></span>
-        <span className="text-border">•</span>
-        <span>Vencimento: <strong className="text-foreground">{brDate(dataVencimento)}</strong></span>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card/50 px-4 py-3">
+       <div className="min-w-0">
+        <p className="text-sm font-bold uppercase tracking-wide text-foreground">Fatura de {tituloFatura}</p>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+         <CalendarClock className="h-4 w-4 text-[hsl(var(--neon-pessoal))]"/>
+         <span>Ciclo de compras: <strong className="text-foreground">{brDate(ciclo.inicio)} a {brDate(ciclo.fim)}</strong></span>
+         <span className="text-border">•</span>
+         <span>Vencimento: <strong className="text-foreground">{brDate(dataVencimento)}</strong></span>
+        </div>
        </div>
        <div className="flex items-center gap-1">
         <Button variant="outline" size="icon" className="h-8 w-8" onClick={()=>navegarMes(-1)} aria-label="Mês anterior"><ChevronLeft className="h-4 w-4"/></Button>
@@ -553,7 +382,7 @@ const Faturas=()=>{
       </div>
      )}
 
-     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+     <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <StatCard label="Subtotal filtrado" value={moeda(fromCents(subtotalFiltradoCentavos))} icon={Receipt} color="blue"/>
       <StatCard label="Pago nas parcelas filtradas" value={moeda(fromCents(totalPagoFiltradoCentavos))} icon={DollarSign} color="emerald"/>
       <StatCard label="Pendente nas parcelas filtradas" value={moeda(fromCents(totalPendenteFiltradoCentavos))} icon={TrendingUp} color="red"/>
@@ -561,25 +390,17 @@ const Faturas=()=>{
       <StatCard label="Total Pago" value={moeda(totalPago)} icon={DollarSign} color="emerald"/>
       <StatCard label="Créditos de Estorno" value={moeda(totalCreditos)} icon={TrendingUp} color="blue"/>
 
-      <Card className="border-border bg-card">
-       <CardContent className="flex h-full flex-col justify-center gap-2 p-4">
+      <Card className="self-start border-border bg-card">
+       <CardContent className="flex flex-col justify-center gap-2 p-3">
         <div>
-         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Saldo Restante</p>
-         <p className="mt-1 text-xl font-bold text-red-400">{moeda(saldoRestante)}</p>
+         <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Saldo Restante</p>
+         <p className="mt-1 text-lg font-bold text-red-400">{moeda(saldoRestante)}</p>
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-muted">
-         <div className="h-full rounded-full bg-emerald-500 transition-all" style={{width:`${progresso}%`}}/>
-        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-emerald-500 transition-all" style={{width:`${progresso}%`}}/></div>
         <p className="text-xs text-muted-foreground">{progresso}% quitado • Créditos abatidos do saldo</p>
         {status==='aberta'&&<Button className="mt-1 w-full bg-blue-600 text-white hover:bg-blue-700" onClick={fecharFatura}><Lock className="mr-2 h-4 w-4"/>Fechar Fatura</Button>}
-        {status==='fechada'&&<>
-         <Button className="w-full bg-emerald-600 text-white hover:bg-emerald-700" onClick={openPagamento} disabled={saldoCentavos<=0}><DollarSign className="mr-2 h-4 w-4"/>Registrar Pagamento</Button>
-         <Button variant="outline" className="w-full" onClick={reabrir}>Reabrir Fatura</Button>
-        </>}
-        {status==='paga'&&<>
-         <Button variant="outline" className="w-full" onClick={openPagamento} disabled={saldoCentavos<=0}><Plus className="mr-2 h-4 w-4"/>Novo Pagamento</Button>
-         <Button variant="outline" className="w-full" onClick={reabrir}>Reabrir Fatura</Button>
-        </>}
+        {status==='fechada'&&<><Button className="w-full bg-emerald-600 text-white hover:bg-emerald-700" onClick={openPagamento} disabled={saldoCentavos<=0}><DollarSign className="mr-2 h-4 w-4"/>Registrar Pagamento</Button><Button variant="outline" className="w-full" onClick={reabrir}>Reabrir Fatura</Button></>}
+        {status==='paga'&&<><Button variant="outline" className="w-full" onClick={openPagamento} disabled={saldoCentavos<=0}><Plus className="mr-2 h-4 w-4"/>Novo Pagamento</Button><Button variant="outline" className="w-full" onClick={reabrir}>Reabrir Fatura</Button></>}
        </CardContent>
       </Card>
      </div>
@@ -590,39 +411,21 @@ const Faturas=()=>{
        <CardContent className="p-0">
         <ScrollArea className="h-[360px]">
          <Table>
-          <TableHeader>
-           <TableRow>
-            <TableHead>Descrição</TableHead>
-            <TableHead>Data</TableHead>
-            <TableHead>Parc.</TableHead>
-            <TableHead className="text-right">Valor / Pago / Saldo</TableHead>
-           </TableRow>
-          </TableHeader>
+          <TableHeader><TableRow><TableHead>Descrição</TableHead><TableHead>Data</TableHead><TableHead>Parc.</TableHead><TableHead className="text-right">Valor / Pago / Saldo</TableHead></TableRow></TableHeader>
           <TableBody>
-           {loading?
-            <TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">Carregando...</TableCell></TableRow>:
-            lancamentosFiltrados.length===0?
-            <TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">{selectedPessoa==='todas'?'Nenhum lançamento no ciclo.':'Nenhum lançamento encontrado para essa pessoa neste ciclo.'}</TableCell></TableRow>:
+           {loading?<TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">Carregando...</TableCell></TableRow>:
+            lancamentosFiltrados.length===0?<TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">{selectedPessoa==='todas'?'Nenhum lançamento no ciclo.':'Nenhum lançamento encontrado para essa pessoa neste ciclo.'}</TableCell></TableRow>:
             lancamentosFiltrados.map(l=>{
              const situacao=situacaoParcela(l);
-             const valorParcela=toCents(getInstallmentValue(l.valor,l.parcelas,l.parcela_atual));
-             const pago=Math.min(valorParcela,pagamentosPorParcela[l.id]||0);
-             const pendente=Math.max(0,valorParcela-pago);
-
+             const valor=valorParcela(l);
+             const pago=valorPagoParcela(l);
+             const pendente=Math.max(0,valor-pago);
              return(
               <TableRow key={l.id} className="hover:bg-muted/50">
-               <TableCell className="font-medium">
-                {l.descricao}
-                <div className="mt-1">
-                 <Badge variant="outline" className={situacao==='PAGO'?'border-emerald-500/40 bg-emerald-500/10 text-emerald-400':'border-amber-500/40 bg-amber-500/10 text-amber-400'}>{situacao}</Badge>
-                </div>
-               </TableCell>
+               <TableCell className="font-medium">{l.descricao}<div className="mt-1"><Badge variant="outline" className={situacao==='PAGO'?'border-emerald-500/40 bg-emerald-500/10 text-emerald-400':'border-amber-500/40 bg-amber-500/10 text-amber-400'}>{situacao}</Badge></div></TableCell>
                <TableCell className="text-sm">{brDate(l.data)}</TableCell>
                <TableCell className="text-sm text-muted-foreground">{l.parcela_atual}/{l.parcelas}</TableCell>
-               <TableCell className="text-right font-semibold text-red-400">
-                {moeda(fromCents(valorParcela))}
-                <div className="text-[11px] font-normal text-muted-foreground">Pago {moeda(fromCents(pago))} • Falta {moeda(fromCents(pendente))}</div>
-               </TableCell>
+               <TableCell className="text-right font-semibold text-red-400">{moeda(fromCents(valor))}<div className="text-[11px] font-normal text-muted-foreground">Pago {moeda(fromCents(pago))} • Falta {moeda(fromCents(pendente))}</div></TableCell>
               </TableRow>
              );
             })
@@ -638,36 +441,18 @@ const Faturas=()=>{
        <CardContent className="p-0">
         <ScrollArea className="h-[360px]">
          <Table>
-          <TableHeader>
-           <TableRow>
-            <TableHead>Data</TableHead>
-            <TableHead>Responsável</TableHead>
-            <TableHead>Origem / Forma</TableHead>
-            <TableHead className="text-right">Valor</TableHead>
-            <TableHead className="text-center">Ações</TableHead>
-           </TableRow>
-          </TableHeader>
+          <TableHeader><TableRow><TableHead>Data</TableHead><TableHead>Responsável</TableHead><TableHead>Origem / Forma</TableHead><TableHead className="text-right">Valor</TableHead><TableHead className="text-center">Ações</TableHead></TableRow></TableHeader>
           <TableBody>
-           {pagamentos.length===0?
-            <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">Nenhum pagamento registrado.</TableCell></TableRow>:
+           {pagamentos.length===0?<TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">Nenhum pagamento registrado.</TableCell></TableRow>:
             pagamentos.map(p=>{
              const pessoa=p.responsavel_id?pessoas.find(x=>String(x.id)===String(p.responsavel_id))?.nome||'Pessoa removida':'Fatura geral';
-
              return(
               <TableRow key={p.id} className="hover:bg-muted/50">
                <TableCell className="text-sm">{brDate(p.data)}</TableCell>
                <TableCell className="text-sm">{pessoa}</TableCell>
-               <TableCell className="text-sm text-muted-foreground">
-                <div>{p.forma_pagamento||'—'}</div>
-                <div className="text-[11px]">{p.origem==='despesa'?'Origem: Despesas':p.lancamento_id?'Compra específica':'Origem: Manual'}</div>
-               </TableCell>
+               <TableCell className="text-sm text-muted-foreground"><div>{p.forma_pagamento||'—'}</div><div className="text-[11px]">{p.origem==='despesa'?'Origem: Despesas':p.lancamento_id?'Compra específica':'Origem: Manual'}</div></TableCell>
                <TableCell className="text-right font-semibold text-emerald-400">{moeda(p.valor)}</TableCell>
-               <TableCell className="text-center">
-                {p.origem==='despesa'||p.despesa_id?
-                 <Button variant="ghost" size="icon" disabled title="Edite ou exclua a despesa de origem."><Lock className="h-4 w-4 text-muted-foreground"/></Button>:
-                 <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={()=>excluirPagamento(p.id)} title="Excluir pagamento manual"><Trash2 className="h-4 w-4"/></Button>
-                }
-               </TableCell>
+               <TableCell className="text-center">{p.origem==='despesa'||p.despesa_id?<Button variant="ghost" size="icon" disabled title="Edite ou exclua a despesa de origem."><Lock className="h-4 w-4 text-muted-foreground"/></Button>:<Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={()=>excluirPagamento(p.id)} title="Excluir pagamento manual"><Trash2 className="h-4 w-4"/></Button>}</TableCell>
               </TableRow>
              );
             })
@@ -679,57 +464,21 @@ const Faturas=()=>{
       </Card>
      </div>
 
-     {creditos.length>0&&(
-      <Card className="border-border bg-card">
-       <CardHeader className="pb-3"><CardTitle className="text-base text-blue-400">Créditos de Estorno</CardTitle></CardHeader>
-       <CardContent className="p-0">
-        <Table>
-         <TableHeader>
-          <TableRow><TableHead>Data</TableHead><TableHead>Observação</TableHead><TableHead className="text-right">Valor creditado</TableHead></TableRow>
-         </TableHeader>
-         <TableBody>
-          {creditos.map(c=><TableRow key={c.id}>
-           <TableCell>{brDate(c.data_resolucao)}</TableCell>
-           <TableCell>{c.observacao||'Crédito de estorno'}</TableCell>
-           <TableCell className="text-right font-semibold text-blue-400">{moeda(c.valor)}</TableCell>
-          </TableRow>)}
-         </TableBody>
-        </Table>
-       </CardContent>
-      </Card>
-     )}
+     {creditos.length>0&&<Card className="border-border bg-card"><CardHeader className="pb-3"><CardTitle className="text-base text-blue-400">Créditos de Estorno</CardTitle></CardHeader><CardContent className="p-0"><Table><TableHeader><TableRow><TableHead>Data</TableHead><TableHead>Observação</TableHead><TableHead className="text-right">Valor creditado</TableHead></TableRow></TableHeader><TableBody>{creditos.map(c=><TableRow key={c.id}><TableCell>{brDate(c.data_resolucao)}</TableCell><TableCell>{c.observacao||'Crédito de estorno'}</TableCell><TableCell className="text-right font-semibold text-blue-400">{moeda(c.valor)}</TableCell></TableRow>)}</TableBody></Table></CardContent></Card>}
     </>
    )}
 
-   <ModalLancamentoPadrao
-    open={isPagamentoOpen}
-    onClose={closePagamento}
-    title="Registrar Pagamento"
-    description="Registre um pagamento manual da fatura atual. Selecione outra pessoa do cartão e, se desejar, vincule o pagamento a uma compra específica."
-    icon={WalletCards}
-    theme="green"
-    footer={<>
-     <Button type="button" variant="outline" onClick={closePagamento} className="h-11 rounded-xl border-border px-5">Cancelar</Button>
-     <Button type="button" onClick={salvarPagamento} className="h-11 rounded-xl px-6 font-semibold text-white hover:opacity-90" style={{background:GREEN,boxShadow:'0 0 18px hsl(142 71% 45% / .22)'}}>Salvar Pagamento</Button>
-    </>}
+   <ModalLancamentoPadrao open={isPagamentoOpen} onClose={closePagamento} title="Registrar Pagamento" description="Registre um pagamento manual da fatura atual. Selecione outra pessoa do cartão e, se desejar, vincule o pagamento a uma compra específica." icon={WalletCards} theme="green"
+    footer={<><Button type="button" variant="outline" onClick={closePagamento} className="h-11 rounded-xl border-border px-5">Cancelar</Button><Button type="button" onClick={salvarPagamento} className="h-11 rounded-xl px-6 font-semibold text-white hover:opacity-90" style={{background:GREEN,boxShadow:'0 0 18px hsl(142 71% 45% / .22)'}}>Salvar Pagamento</Button></>}
    >
     <div className="space-y-5">
-     <div className="space-y-2">
-      <Label>Valor</Label>
-      <Input type="text" inputMode="numeric" value={pagForm.valor} onChange={e=>setPagForm(p=>({...p,valor:money(e.target.value)}))} placeholder="R$ 0,00" className="h-11 rounded-xl bg-input font-semibold tabular-nums"/>
-     </div>
-     <div className="space-y-2">
-      <Label>Data</Label>
-      <Input type="date" value={pagForm.data} onChange={e=>setPagForm(p=>({...p,data:e.target.value}))} className="h-11 rounded-xl bg-input"/>
-     </div>
+     <div className="space-y-2"><Label>Valor</Label><Input type="text" inputMode="numeric" value={pagForm.valor} onChange={e=>setPagForm(p=>({...p,valor:money(e.target.value)}))} placeholder="R$ 0,00" className="h-11 rounded-xl bg-input font-semibold tabular-nums"/></div>
+     <div className="space-y-2"><Label>Data</Label><Input type="date" value={pagForm.data} onChange={e=>setPagForm(p=>({...p,data:e.target.value}))} className="h-11 rounded-xl bg-input"/></div>
      <div className="space-y-2">
       <Label>Responsável (outras pessoas com compras nesta fatura)</Label>
       <Select value={pagForm.responsavel_id||'nenhum'} onValueChange={v=>setPagForm(p=>({...p,responsavel_id:v==='nenhum'?'':v,lancamento_id:''}))}>
        <SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue placeholder="Pagamento geral / sem responsável"/></SelectTrigger>
-       <SelectContent className="dark-pessoal rounded-xl border-border bg-card">
-        <SelectItem value="nenhum">Pagamento geral / sem responsável</SelectItem>
-        {pessoasComComprasNaFatura.map(p=><SelectItem key={p.id} value={String(p.id)}>{p.nome}</SelectItem>)}
-       </SelectContent>
+       <SelectContent className="dark-pessoal rounded-xl border-border bg-card"><SelectItem value="nenhum">Pagamento geral / sem responsável</SelectItem>{pessoasComComprasNaFatura.map(p=><SelectItem key={p.id} value={String(p.id)}>{p.nome}</SelectItem>)}</SelectContent>
       </Select>
       <p className="text-xs text-muted-foreground">O titular é excluído. Só aparecem outras pessoas com compras nesta fatura.</p>
      </div>
@@ -742,35 +491,16 @@ const Faturas=()=>{
          <SelectItem value="nenhuma">Sem compra específica</SelectItem>
          {comprasOutrasPessoas.filter(l=>!pagForm.responsavel_id||String(l.responsavel_id)===String(pagForm.responsavel_id)).map(l=>{
           const pessoa=pessoas.find(p=>String(p.id)===String(l.responsavel_id));
-          const valorParcela=getInstallmentValue(l.valor,l.parcelas,l.parcela_atual);
-          const saldoCompra=Math.max(0,toCents(valorParcela)-(pagamentosPorCompra[l.id]||0));
-
-          return(
-           <SelectItem key={l.id} value={String(l.id)} disabled={saldoCompra<=0}>
-            {l.descricao||'Compra'} • {pessoa?.nome||'Pessoa'} • {moeda(fromCents(saldoCompra))} disponível
-           </SelectItem>
-          );
+          const saldoCompra=Math.max(0,valorParcela(l)-(pagamentosPorCompra[l.id]||0));
+          return <SelectItem key={l.id} value={String(l.id)} disabled={saldoCompra<=0}>{l.descricao||'Compra'} • {pessoa?.nome||'Pessoa'} • {moeda(fromCents(saldoCompra))} disponível</SelectItem>;
          })}
         </ScrollArea>
        </SelectContent>
       </Select>
       <p className="text-xs text-muted-foreground">Somente compras das outras pessoas que pertencem à fatura exibida. O pagamento não pode ultrapassar o saldo da compra.</p>
      </div>
-     <div className="space-y-2">
-      <Label>Forma de Pagamento</Label>
-      <Select value={pagForm.forma_pagamento} onValueChange={v=>setPagForm(p=>({...p,forma_pagamento:v}))}>
-       <SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue/></SelectTrigger>
-       <SelectContent className="dark-pessoal border-border bg-card">
-        <SelectItem value="Pix">Pix</SelectItem>
-        <SelectItem value="Débito">Débito</SelectItem>
-        <SelectItem value="Dinheiro">Dinheiro</SelectItem>
-        <SelectItem value="Boleto">Boleto</SelectItem>
-       </SelectContent>
-      </Select>
-     </div>
-     <div className="rounded-xl border border-red-500/15 bg-red-500/5 p-3 text-sm text-muted-foreground">
-      Saldo restante: <span className="ml-1 font-semibold text-red-400">{moeda(saldoRestante)}</span>
-     </div>
+     <div className="space-y-2"><Label>Forma de Pagamento</Label><Select value={pagForm.forma_pagamento} onValueChange={v=>setPagForm(p=>({...p,forma_pagamento:v}))}><SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card"><SelectItem value="Pix">Pix</SelectItem><SelectItem value="Débito">Débito</SelectItem><SelectItem value="Dinheiro">Dinheiro</SelectItem><SelectItem value="Boleto">Boleto</SelectItem></SelectContent></Select></div>
+     <div className="rounded-xl border border-red-500/15 bg-red-500/5 p-3 text-sm text-muted-foreground">Saldo restante: <span className="ml-1 font-semibold text-red-400">{moeda(saldoRestante)}</span></div>
     </div>
    </ModalLancamentoPadrao>
   </div>
