@@ -1,6 +1,6 @@
 import React,{useState}from'react';
 import{useNavigate}from'react-router-dom';
-import{ UserPlus,Save,X,AlertCircle,CheckCircle2,Loader2,ChevronRight }from'lucide-react';
+import{UserPlus,Save,X,AlertCircle,CheckCircle2,Loader2,ChevronRight}from'lucide-react';
 import{Button}from'@/components/ui/button';
 import{Input}from'@/components/ui/input';
 import{Label}from'@/components/ui/label';
@@ -32,6 +32,7 @@ const CriarNovoUsuario=()=>{
  const[subModalConfig,setSubModalConfig]=useState({isOpen:false,module:null});
 
  const[formData,setFormData]=useState({
+  nome:'',
   email:'',
   password:'',
   confirmPassword:'',
@@ -139,6 +140,11 @@ const CriarNovoUsuario=()=>{
  };
 
  const validateForm=()=>{
+  if(!formData.nome.trim()){
+   setFormError('Informe o nome completo do usuário.');
+   return false;
+  }
+
   if(!formData.email||!formData.email.includes('@')){
    setFormError('Insira um e-mail válido.');
    return false;
@@ -187,16 +193,17 @@ const CriarNovoUsuario=()=>{
     email,
     formData.password,
     formData.modules,
-    formData.sharingPreferences
+    formData.sharingPreferences,
+    formData.nome.trim()
    );
 
    setFormSuccess(
-    `Usuário criado com sucesso! Módulos: ${formData.modules.join(', ')}.`
+    `Usuário ${formData.nome.trim()} criado com sucesso!`
    );
 
    toast({
     title:'Sucesso!',
-    description:'Usuário cadastrado corretamente com acessos e preferências.',
+    description:'Usuário cadastrado com nome, acessos e preferências.',
     className:'bg-green-500 text-white border-none'
    });
 
@@ -230,8 +237,8 @@ const CriarNovoUsuario=()=>{
  return(
   <div className="dark-pessoal mx-auto max-w-3xl space-y-4">
 
-   <div className="flex items-center gap-3 rounded-xl border border-border bg-card/70 p-5">
-    <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[hsl(var(--neon-pessoal)/.20)] bg-[hsl(var(--neon-pessoal)/.08)]">
+   <div className="flex flex-col gap-4 rounded-xl border border-border bg-card/70 p-5 sm:flex-row sm:items-center">
+    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[hsl(var(--neon-pessoal)/.20)] bg-[hsl(var(--neon-pessoal)/.08)]">
      <UserPlus className="h-5 w-5 text-[hsl(var(--neon-pessoal))]"/>
     </div>
 
@@ -245,7 +252,7 @@ const CriarNovoUsuario=()=>{
      </h1>
 
      <p className="text-sm text-muted-foreground">
-      Cadastre um usuário e defina seus módulos e permissões.
+      Cadastre os dados de identificação e configure os módulos e permissões.
      </p>
     </div>
    </div>
@@ -256,7 +263,7 @@ const CriarNovoUsuario=()=>{
      <CardHeader className="border-b border-border/50">
       <CardTitle>Dados do Usuário</CardTitle>
       <CardDescription>
-       Preencha os dados de acesso e configure os módulos.
+       O nome informado será utilizado para identificar o responsável pelos registros.
       </CardDescription>
      </CardHeader>
 
@@ -275,6 +282,30 @@ const CriarNovoUsuario=()=>{
         <span>{formSuccess}</span>
        </div>
       )}
+
+      <div className="space-y-2">
+       <Label htmlFor="nome">Nome completo</Label>
+
+       <Input
+        id="nome"
+        type="text"
+        placeholder="Digite o nome completo do usuário"
+        value={formData.nome}
+        onChange={e=>{
+         setFormData(prev=>({
+          ...prev,
+          nome:e.target.value
+         }));
+         setFormError('');
+        }}
+        required
+        disabled={loading||!!formSuccess}
+        className="bg-input"
+       />
+       <p className="text-xs text-muted-foreground">
+        Esse nome será exibido nos registros e relatórios do sistema.
+       </p>
+      </div>
 
       <div className="space-y-2">
        <Label htmlFor="email">E-mail</Label>
@@ -402,6 +433,7 @@ const CriarNovoUsuario=()=>{
                isOpen:true,
                module
               })}
+              disabled={loading||!!formSuccess}
              >
               Alterar
               <ChevronRight className="ml-1 h-3 w-3"/>
@@ -454,9 +486,7 @@ const CriarNovoUsuario=()=>{
       <Button
        type="button"
        variant="outline"
-       onClick={()=>navigate(
-        '/pessoal/dashboard/admin/gerenciar-usuarios'
-       )}
+       onClick={()=>navigate('/pessoal/dashboard/admin/gerenciar-usuarios')}
        disabled={loading}
       >
        <X className="mr-2 h-4 w-4"/>
