@@ -264,7 +264,7 @@ const Faturas=()=>{
    return;
   }
   const{error}=await supabase.from('pessoal_cartao_pagamentos').delete().eq('id',id).eq('user_id',user.id).is('despesa_id',null).neq('origem','despesa');
-  if(error){toast({title:'Erro',description:'Falha ao remover pagamento manual.',variant:'destructive');return;}
+  if(error){toast({title:'Erro',description:'Falha ao remover pagamento manual.',variant:'destructive'});return;}
   toast({title:'Sucesso',description:'Pagamento manual removido. O status da fatura foi recalculado.'});
   await fetchDados();
  };
