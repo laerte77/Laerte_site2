@@ -18,6 +18,7 @@ import{pertenceCompetencia,competenciaFatura}from'@/lib/cartaoCompetencia';
 import{getInstallmentValue}from'@/lib/cartaoParcelas';
 import{exportToExcel}from'@/lib/ExportUtils';
 import ModalLancamentoPadrao from'@/components/ModalLancamentoPadrao';
+import ResolverEstornoModal from'@/components/pessoal/lancamentos/ResolverEstornoModal';
 
 const TZ='America/Sao_Paulo',RED='hsl(0 84% 60%)';
 const toCents=v=>Math.round((Number(v)||0)*100);
@@ -63,6 +64,8 @@ const CartaoLancamentos=()=>{
  const[estornoCompra,setEstornoCompra]=useState(null);
  const[estornoMotivo,setEstornoMotivo]=useState('');
  const[estornoData,setEstornoData]=useState(getBRDate());
+ const[resolucaoAberta,setResolucaoAberta]=useState(false);
+ const[estornoSelecionado,setEstornoSelecionado]=useState(null);
  const[editingId,setEditingId]=useState(null);
  const[editingCompraId,setEditingCompraId]=useState(null);
  const[saving,setSaving]=useState(false);
@@ -105,7 +108,6 @@ const CartaoLancamentos=()=>{
   return()=>{cancelled=true;};
  },[user]);
 
- // Busca todas as parcelas e filtra pela competência real da fatura.
  const fetchLancamentos=useCallback(async()=>{
   if(!user||!metaReady)return;
   setLoading(true);
@@ -120,7 +122,9 @@ const CartaoLancamentos=()=>{
 
    const[{data,error},{data:estornosData,error:estornosError}]=await Promise.all([
     q.order('data',{ascending:false}),
-    supabase.from('pessoal_cartao_estornos').select('compra_id,status,motivo,data_estorno').eq('user_id',user.id)
+    supabase.from('pessoal_cartao_estornos')
+     .select('id,user_id,compra_id,cartao_id,descricao_historica,valor_compra,motivo,data_estorno,status,created_at')
+     .eq('user_id',user.id)
    ]);
 
    if(!mounted.current)return;
@@ -246,6 +250,20 @@ const CartaoLancamentos=()=>{
   setEstornoMotivo('');
   setEstornoData(getBRDate());
   setIsEstornoOpen(true);
+ };
+
+ const abrirResolucao=estorno=>{
+  if(!estorno?.id){
+   toast({title:'Erro',description:'Não foi possível identificar o registro do estorno.',variant:'destructive'});
+   return;
+  }
+  setEstornoSelecionado(estorno);
+  setResolucaoAberta(true);
+ };
+
+ const fecharResolucao=()=>{
+  setResolucaoAberta(false);
+  setEstornoSelecionado(null);
  };
 
  const fecharEstorno=()=>{
@@ -462,6 +480,15 @@ const CartaoLancamentos=()=>{
     </form>
    </ModalLancamentoPadrao>
 
+   <ResolverEstornoModal
+    open={resolucaoAberta}
+    onClose={fecharResolucao}
+    estorno={estornoSelecionado}
+    userId={user?.id}
+    cartaoNome={cartaoNome(estornoSelecionado?.cartao_id)}
+    onSuccess={fetchLancamentos}
+   />
+
    <Card className="border-border bg-card">
     <CardContent className="p-0">
      <ScrollArea className="h-[500px]">
@@ -478,7 +505,19 @@ const CartaoLancamentos=()=>{
           <TableCell className="p-4 text-sm text-muted-foreground">{format(parse(item.data,'yyyy-MM-dd',new Date()),'dd/MM/yyyy',{locale:ptBR})}</TableCell>
           <TableCell className="p-4 text-sm text-muted-foreground">{item.parcela_atual}/{item.parcelas}</TableCell>
           <TableCell className="p-4 text-right font-bold text-red-500 tabular-nums">{moeda(getInstallmentValue(item.valor,item.parcelas,item.parcela_atual))}</TableCell>
-          <TableCell className="p-4"><div className="flex justify-center gap-1">{estorno?<span className="px-2 text-xs text-muted-foreground">Bloqueada</span>:<><Button variant="ghost" size="icon" title="Editar compra" onClick={()=>openDialog(item)} className="text-red-400 hover:bg-red-500/10 hover:text-red-300"><Edit className="h-4 w-4"/></Button><Button variant="ghost" size="icon" title="Registrar estorno" onClick={()=>abrirEstorno(item)} className="text-amber-500 hover:bg-amber-500/10"><RotateCcw className="h-4 w-4"/></Button><Button variant="ghost" size="icon" title="Excluir compra" onClick={()=>handleDelete(item)} className="text-red-500 hover:bg-red-500/10"><Trash2 className="h-4 w-4"/></Button></>}</div></TableCell>
+          <TableCell className="p-4">
+           <div className="flex justify-center gap-1">
+            {estorno?
+             <Button variant="outline" size="sm" title="Resolver ou consultar estorno" onClick={()=>abrirResolucao(estorno)} className="h-8 border-amber-500/40 px-2 text-xs text-amber-500 hover:bg-amber-500/10 hover:text-amber-400">
+              <RotateCcw className="mr-1 h-3.5 w-3.5"/>Resolver
+             </Button>
+             :<>
+              <Button variant="ghost" size="icon" title="Editar compra" onClick={()=>openDialog(item)} className="text-red-400 hover:bg-red-500/10 hover:text-red-300"><Edit className="h-4 w-4"/></Button>
+              <Button variant="ghost" size="icon" title="Registrar estorno" onClick={()=>abrirEstorno(item)} className="text-amber-500 hover:bg-amber-500/10"><RotateCcw className="h-4 w-4"/></Button>
+              <Button variant="ghost" size="icon" title="Excluir compra" onClick={()=>handleDelete(item)} className="text-red-500 hover:bg-red-500/10"><Trash2 className="h-4 w-4"/></Button>
+             </>}
+           </div>
+          </TableCell>
          </TableRow>;
         })}
        </TableBody>
