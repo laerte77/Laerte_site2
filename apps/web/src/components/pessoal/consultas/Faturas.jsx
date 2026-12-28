@@ -43,15 +43,15 @@ const cicloFatura=(dia,mes,ano)=>{
 const STATUS_STYLE={aberta:'bg-amber-500/20 text-amber-400 border-amber-500/40',fechada:'bg-blue-500/20 text-blue-400 border-blue-500/40',paga:'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'};
 
 const StatCard=({label,value,icon:Icon,color='blue'})=>(
- <Card className={`self-start border-${color}-500/20 bg-gradient-to-br from-${color}-500/10 to-${color}-700/10`}>
-  <CardContent className="p-3">
-   <div className="flex items-center gap-3">
+ <Card className={`h-full min-h-[88px] border-${color}-500/20 bg-gradient-to-br from-${color}-500/10 to-${color}-700/10 shadow-sm`}>
+  <CardContent className="flex h-full items-center p-3">
+   <div className="flex w-full min-w-0 items-center gap-3">
     <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-${color}-500/10`}>
      <Icon className={`h-4 w-4 text-${color}-400`}/>
     </div>
     <div className="min-w-0">
      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
-     <p className={`mt-1 truncate text-lg font-bold text-${color}-400`}>{value}</p>
+     <p className={`mt-1 truncate text-lg font-bold tabular-nums text-${color}-400`}>{value}</p>
     </div>
    </div>
   </CardContent>
@@ -304,7 +304,7 @@ const Faturas=()=>{
    return;
   }
   const{error}=await supabase.from('pessoal_cartao_pagamentos').delete().eq('id',id).eq('user_id',user.id).is('despesa_id',null).neq('origem','despesa');
-  if(error){toast({title:'Erro',description:'Falha ao remover pagamento manual.',variant:'destructive'});return;}
+  if(error){toast({title:'Erro',description:'Falha ao remover pagamento manual.',variant:'destructive');return;}
   toast({title:'Sucesso',description:'Pagamento manual removido. O status da fatura foi recalculado.'});
   await fetchDados();
  };
@@ -355,7 +355,7 @@ const Faturas=()=>{
       <CardContent className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-6">
        <div className="space-y-2"><Label className="text-xs">Cartão</Label><Select value={selectedCartao} onValueChange={setSelectedCartao}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card">{cartoes.map(c=><SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent></Select></div>
        <div className="space-y-2"><Label className="text-xs">Mês</Label><Select value={selectedMonth} onValueChange={setSelectedMonth}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card">{meses.map(i=><SelectItem key={i} value={String(i)}>{format(new Date(2024,i,1),'MMMM',{locale:ptBR})}</SelectItem>)}</SelectContent></Select></div>
-       <div className="space-y-2"><Label className="text-xs">Ano</Label><Select value={selectedYear} onValueChange={setSelectedYear}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card">{anosDisponiveis.map(y=><SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent></Select></div>
+       <div className="space-y-2"><Label className="text-xs">Ano</Label><Select value={selectedYear} onValueChange={setSelectedYear}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card">{anosDisponiveis.map(y=><SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent></Select></Select></div>
        <div className="space-y-2"><Label className="text-xs">Pessoa</Label><Select value={selectedPessoa} onValueChange={setSelectedPessoa}><SelectTrigger className="bg-input"><SelectValue placeholder="Todas as pessoas"/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card"><SelectItem value="todas">Todas as pessoas</SelectItem>{pessoas.map(p=><SelectItem key={p.id} value={String(p.id)}>{p.nome}</SelectItem>)}<SelectItem value="sem_responsavel">Sem responsável</SelectItem></SelectContent></Select></div>
        <div className="space-y-2"><Label className="text-xs">Situação das parcelas</Label><Select value={selectedSituacao} onValueChange={setSelectedSituacao}><SelectTrigger className="bg-input"><SelectValue/></SelectTrigger><SelectContent className="dark-pessoal border-border bg-card"><SelectItem value="TODAS">TODAS</SelectItem><SelectItem value="PAGO">PAGO</SelectItem><SelectItem value="PENDENTE">PENDENTE</SelectItem></SelectContent></Select></div>
        <div className="flex items-end"><div className="w-full rounded-lg border border-border bg-muted/20 px-3 py-2"><p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Fatura</p><Badge className={STATUS_STYLE[status]} variant="outline">{status.toUpperCase()}</Badge></div></div>
@@ -382,27 +382,54 @@ const Faturas=()=>{
       </div>
      )}
 
-     <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <StatCard label="Subtotal filtrado" value={moeda(fromCents(subtotalFiltradoCentavos))} icon={Receipt} color="blue"/>
-      <StatCard label="Pago nas parcelas filtradas" value={moeda(fromCents(totalPagoFiltradoCentavos))} icon={DollarSign} color="emerald"/>
-      <StatCard label="Pendente nas parcelas filtradas" value={moeda(fromCents(totalPendenteFiltradoCentavos))} icon={TrendingUp} color="red"/>
-      <StatCard label="Total da Fatura" value={moeda(totalFatura)} icon={Receipt} color="red"/>
-      <StatCard label="Total Pago" value={moeda(totalPago)} icon={DollarSign} color="emerald"/>
-      <StatCard label="Créditos de Estorno" value={moeda(totalCreditos)} icon={TrendingUp} color="blue"/>
+     <div className="space-y-3">
+      <div className="grid items-stretch gap-3 sm:grid-cols-2 xl:grid-cols-4">
+       <StatCard label="Subtotal filtrado" value={moeda(fromCents(subtotalFiltradoCentavos))} icon={Receipt} color="blue"/>
+       <StatCard label="Pago nas parcelas filtradas" value={moeda(fromCents(totalPagoFiltradoCentavos))} icon={DollarSign} color="emerald"/>
+       <StatCard label="Pendente nas parcelas filtradas" value={moeda(fromCents(totalPendenteFiltradoCentavos))} icon={TrendingUp} color="red"/>
+       <StatCard label="Total da Fatura" value={moeda(totalFatura)} icon={Receipt} color="red"/>
+       <StatCard label="Total Pago" value={moeda(totalPago)} icon={DollarSign} color="emerald"/>
+       <StatCard label="Créditos de Estorno" value={moeda(totalCreditos)} icon={TrendingUp} color="blue"/>
 
-      <Card className="self-start border-border bg-card">
-       <CardContent className="flex flex-col justify-center gap-2 p-3">
-        <div>
-         <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Saldo Restante</p>
-         <p className="mt-1 text-lg font-bold text-red-400">{moeda(saldoRestante)}</p>
-        </div>
-        <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-emerald-500 transition-all" style={{width:`${progresso}%`}}/></div>
-        <p className="text-xs text-muted-foreground">{progresso}% quitado • Créditos abatidos do saldo</p>
-        {status==='aberta'&&<Button className="mt-1 w-full bg-blue-600 text-white hover:bg-blue-700" onClick={fecharFatura}><Lock className="mr-2 h-4 w-4"/>Fechar Fatura</Button>}
-        {status==='fechada'&&<><Button className="w-full bg-emerald-600 text-white hover:bg-emerald-700" onClick={openPagamento} disabled={saldoCentavos<=0}><DollarSign className="mr-2 h-4 w-4"/>Registrar Pagamento</Button><Button variant="outline" className="w-full" onClick={reabrir}>Reabrir Fatura</Button></>}
-        {status==='paga'&&<><Button variant="outline" className="w-full" onClick={openPagamento} disabled={saldoCentavos<=0}><Plus className="mr-2 h-4 w-4"/>Novo Pagamento</Button><Button variant="outline" className="w-full" onClick={reabrir}>Reabrir Fatura</Button></>}
-       </CardContent>
-      </Card>
+       <Card className="h-full min-h-[88px] border-border bg-card shadow-sm">
+        <CardContent className="flex h-full flex-col justify-center gap-2 p-3">
+         <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+           <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Saldo Restante</p>
+           <p className="mt-1 truncate text-lg font-bold tabular-nums text-red-400">{moeda(saldoRestante)}</p>
+          </div>
+          <span className="shrink-0 text-xs font-semibold tabular-nums text-muted-foreground">{progresso}%</span>
+         </div>
+         <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+          <div className="h-full rounded-full bg-emerald-500 transition-all" style={{width:`${progresso}%`}}/>
+         </div>
+        </CardContent>
+       </Card>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-end gap-2 rounded-lg border border-border/70 bg-card/40 p-2">
+       {status==='aberta'&&(
+        <Button className="bg-blue-600 text-white shadow-sm hover:bg-blue-700" onClick={fecharFatura}>
+         <Lock className="mr-2 h-4 w-4"/>Fechar Fatura
+        </Button>
+       )}
+       {status==='fechada'&&(
+        <>
+         <Button className="bg-emerald-600 text-white shadow-sm hover:bg-emerald-700" onClick={openPagamento} disabled={saldoCentavos<=0}>
+          <DollarSign className="mr-2 h-4 w-4"/>Registrar Pagamento
+         </Button>
+         <Button variant="outline" onClick={reabrir}>Reabrir Fatura</Button>
+        </>
+       )}
+       {status==='paga'&&(
+        <>
+         <Button variant="outline" onClick={openPagamento} disabled={saldoCentavos<=0}>
+          <Plus className="mr-2 h-4 w-4"/>Novo Pagamento
+         </Button>
+         <Button variant="outline" onClick={reabrir}>Reabrir Fatura</Button>
+        </>
+       )}
+      </div>
      </div>
 
      <div className="grid gap-4 lg:grid-cols-2">
@@ -508,5 +535,3 @@ const Faturas=()=>{
 };
 
 export default Faturas;
-
-
