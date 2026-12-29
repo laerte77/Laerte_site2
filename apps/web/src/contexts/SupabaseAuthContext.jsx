@@ -1,271 +1,301 @@
-import React,{createContext,useContext,useEffect,useState,useCallback,useMemo,useRef}from'react';
-import{supabase}from'@/lib/customSupabaseClient';
-import{useToast}from'@/components/ui/use-toast';
-import{useProfileEnsure}from'@/hooks/useProfileEnsure';
-import{clearAuthTokens}from'@/lib/tokenUtils';
-import{usePermissionsRealtime}from'@/hooks/usePermissionsRealtime';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { supabase } from '@/lib/customSupabaseClient';
+import { useToast } from '@/components/ui/use-toast';
+import { useProfileEnsure } from '@/hooks/useProfileEnsure';
+import { clearAuthTokens } from '@/lib/tokenUtils';
+import { usePermissionsRealtime } from '@/hooks/usePermissionsRealtime';
+import { fetchUserOrganizations, fetchOrganizationAuthorizations } from '@/services/organizationService';
 
-const AuthContext=createContext(undefined),INACTIVITY_LIMIT=10*60*1000,PROFILE_TIMEOUT=15000,SESSION_TIMEOUT=15000;
+const AuthContext = createContext(undefined);
+const INACTIVITY_LIMIT = 10 * 60 * 1000;
 
-const withTimeout=(promise,ms,message)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error(message)),ms))]);
+const timeout = (promise, ms, message) => Promise.race([
+  promise,
+  new Promise((_, reject) => setTimeout(() => reject(new Error(message)), ms))
+]);
 
-export const AuthProvider=({children})=>{
- const{toast}=useToast(),{ensureProfile}=useProfileEnsure();
- const[user,setUser]=useState(null),[session,setSession]=useState(null),[profile,setProfile]=useState(null),[loading,setLoading]=useState(true);
- const profileRef=useRef(null),profileRequestRef=useRef(0),authEventVersionRef=useRef(0),userIdRef=useRef(null),profileLoadedForUserRef=useRef(null),profileLoadingUserIdRef=useRef(null),lastActivityRef=useRef(Date.now()),timerRef=useRef(null),loggingOutRef=useRef(false),initializedRef=useRef(false);
+export const AuthProvider = ({ children }) => {
+  const { toast } = useToast();
+  const { ensureProfile } = useProfileEnsure();
 
- useEffect(()=>{profileRef.current=profile},[profile]);
+  const [user, setUser] = useState(null);
+  const [session, setSession] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [organizations, setOrganizations] = useState([]);
+  const [activeOrganization, setActiveOrganization] = useState(null);
+  const [organizationModules, setOrganizationModules] = useState([]);
+  const [organizationPermissions, setOrganizationPermissions] = useState([]);
+  const [organizationLoading, setOrganizationLoading] = useState(false);
 
- const fetchProfile=useCallback(async(currentUser,isUpdate=false,requestId)=>{
-  try{
-   const validProfile=await withTimeout(ensureProfile(currentUser),PROFILE_TIMEOUT,'Tempo limite ao carregar o perfil.');
-   if(requestId!==profileRequestRef.current)return;
-   if(isUpdate&&profileRef.current){
-    const oldModules=JSON.stringify(profileRef.current.allowed_modules),newModules=JSON.stringify(validProfile?.allowed_modules);
-    if(oldModules!==newModules)window.dispatchEvent(new CustomEvent('permissionsUpdated',{detail:{allowed_modules:validProfile?.allowed_modules}}));
-   }
-   setProfile(validProfile||null);
-   if(validProfile?.data_sharing_preferences)localStorage.setItem('data_sharing_preferences',JSON.stringify(validProfile.data_sharing_preferences));
-   else localStorage.removeItem('data_sharing_preferences');
-  }catch(err){
-   if(requestId!==profileRequestRef.current)return;
-   console.error('Erro ao carregar perfil:',err);
-   setProfile(null);
-   try{localStorage.removeItem('data_sharing_preferences')}catch(e){}
-  }
- },[ensureProfile]);
+  const profileRequest = useRef(0);
+  const organizationRequest = useRef(0);
+  const userId = useRef(null);
+  const lastActivity = useRef(Date.now());
+  const timer = useRef(null);
+  const loggingOut = useRef(false);
 
- const processSession=useCallback((currentSession,isInitial=false)=>{
-  const currentUser=currentSession?.user??null;
-  const currentId=currentUser?.id??null;
-  const sameUser=currentId&&currentId===userIdRef.current;
+  const clearOrganization = useCallback(() => {
+    organizationRequest.current++;
+    setOrganizations([]);
+    setActiveOrganization(null);
+    setOrganizationModules([]);
+    setOrganizationPermissions([]);
+    setOrganizationLoading(false);
+  }, []);
 
-  if(sameUser){
-   setSession(currentSession);
-   setUser(currentUser);
-   if(profileLoadedForUserRef.current===currentId||profileLoadingUserIdRef.current===currentId)return;
-   const requestId=++profileRequestRef.current;
-   profileLoadingUserIdRef.current=currentId;
-   Promise.resolve().then(()=>fetchProfile(currentUser,false,requestId)).finally(()=>{
-    if(requestId===profileRequestRef.current){
-     profileLoadingUserIdRef.current=null;
-     profileLoadedForUserRef.current=currentId;
-     if(!initializedRef.current){initializedRef.current=true;setLoading(false)}
+  const refreshProfile = useCallback(async () => {
+    if (!user) return;
+    const request = ++profileRequest.current;
+
+    try {
+      const data = await timeout(ensureProfile(user), 15000, 'Tempo limite ao carregar perfil.');
+      if (request !== profileRequest.current) return;
+      setProfile(data || null);
+
+      if (data?.data_sharing_preferences) {
+        localStorage.setItem('data_sharing_preferences', JSON.stringify(data.data_sharing_preferences));
+      } else {
+        localStorage.removeItem('data_sharing_preferences');
+      }
+    } catch (error) {
+      console.error('Erro ao carregar perfil:', error);
+      if (request === profileRequest.current) setProfile(null);
     }
-   });
-   return;
-  }
+  }, [user, ensureProfile]);
 
-  const requestId=++profileRequestRef.current;
-  setSession(currentSession??null);
-  setUser(currentUser);
-  userIdRef.current=currentId;
-
-  if(currentUser){
-   lastActivityRef.current=Date.now();
-   loggingOutRef.current=false;
-   profileLoadedForUserRef.current=null;
-   profileLoadingUserIdRef.current=currentId;
-   if(isInitial||!initializedRef.current)setLoading(true);
-   Promise.resolve().then(()=>fetchProfile(currentUser,false,requestId)).finally(()=>{
-    if(requestId===profileRequestRef.current){
-     profileLoadingUserIdRef.current=null;
-     profileLoadedForUserRef.current=currentId;
-     if(!initializedRef.current){initializedRef.current=true;setLoading(false)}
+  const selectOrganization = useCallback(async (id) => {
+    if (!user?.id || !organizations.some(org => org.id === id)) {
+      return { error: new Error('Organização inválida ou sem vínculo.') };
     }
-   });
-  }else{
-   profileLoadingUserIdRef.current=null;
-   profileLoadedForUserRef.current=null;
-   setProfile(null);
-   try{localStorage.removeItem('data_sharing_preferences')}catch(e){}
-   lastActivityRef.current=Date.now();
-   if(timerRef.current){clearTimeout(timerRef.current);timerRef.current=null}
-   initializedRef.current=true;
-   setLoading(false);
-  }
- },[fetchProfile]);
 
- const refreshProfile=useCallback(async()=>{
-  if(!user)return;
-  const requestId=++profileRequestRef.current;
-  await fetchProfile(user,true,requestId);
- },[user,fetchProfile]);
+    const request = ++organizationRequest.current;
+    setOrganizationLoading(true);
+    setActiveOrganization(null);
+    setOrganizationModules([]);
+    setOrganizationPermissions([]);
 
- usePermissionsRealtime(user?.id,refreshProfile);
+    try {
+      const result = await fetchOrganizationAuthorizations(user.id, id);
+      if (request !== organizationRequest.current) return { error: null };
 
- const signOut=useCallback(async(showToast=false)=>{
-  if(loggingOutRef.current)return;
-  loggingOutRef.current=true;
-  try{
-   clearAuthTokens();
-   const{error}=await supabase.auth.signOut();
-   if(error){
-    loggingOutRef.current=false;
-    if(showToast)toast({variant:'destructive',title:'Erro ao Sair',description:error.message});
-    return{error};
-   }
-   if(showToast)toast({title:'Sessão encerrada',description:'Sua sessão foi encerrada após 10 minutos de inatividade.',variant:'destructive'});
-   return{error:null};
-  }catch(err){
-   loggingOutRef.current=false;
-   if(showToast)toast({variant:'destructive',title:'Erro ao Sair',description:err.message});
-   return{error:err};
-  }
- },[toast]);
-
- const updateActivity=useCallback(()=>{
-  if(!user||loggingOutRef.current)return;
-  lastActivityRef.current=Date.now();
-  if(timerRef.current)clearTimeout(timerRef.current);
-  timerRef.current=setTimeout(async()=>{
-   const inactive=Date.now()-lastActivityRef.current;
-   if(inactive>=INACTIVITY_LIMIT)await signOut(true);
-   else timerRef.current=setTimeout(()=>signOut(true),INACTIVITY_LIMIT-inactive);
-  },INACTIVITY_LIMIT);
- },[user,signOut]);
-
- useEffect(()=>{
-  if(!user){
-   if(timerRef.current){clearTimeout(timerRef.current);timerRef.current=null}
-   return;
-  }
-  const events=['mousemove','mousedown','keydown','touchstart','touchmove','scroll','pointerdown'],activity=()=>updateActivity();
-  events.forEach(e=>window.addEventListener(e,activity,{passive:true}));
-  const visibility=()=>{
-   if(document.visibilityState==='visible'){
-    const inactive=Date.now()-lastActivityRef.current;
-    if(inactive>=INACTIVITY_LIMIT)signOut(true);
-    else updateActivity();
-   }
-  };
-  document.addEventListener('visibilitychange',visibility);
-  updateActivity();
-  return()=>{
-   events.forEach(e=>window.removeEventListener(e,activity));
-   document.removeEventListener('visibilitychange',visibility);
-   if(timerRef.current){clearTimeout(timerRef.current);timerRef.current=null}
-  };
- },[user,updateActivity,signOut]);
-
- useEffect(()=>{
-  let active=true;
-  const{data:{subscription}}=supabase.auth.onAuthStateChange((event,currentSession)=>{
-   if(!active)return;
-   authEventVersionRef.current++;
-
-   if(event==='TOKEN_REFRESHED'){
-    const currentId=currentSession?.user?.id??null;
-    if(currentId&&!userIdRef.current){
-     processSession(currentSession);
-     return;
+      setActiveOrganization({ ...result.organization, papel: result.membership.papel });
+      setOrganizationModules(result.modules);
+      setOrganizationPermissions(result.permissions);
+      return { data: result, error: null };
+    } catch (error) {
+      toast({ variant: 'destructive', title: 'Erro ao acessar organização', description: error.message });
+      return { error };
+    } finally {
+      if (request === organizationRequest.current) setOrganizationLoading(false);
     }
-    setSession(currentSession??null);
-    setUser(currentSession?.user??null);
-    return;
-   }
+  }, [user, organizations, toast]);
 
-   if(event==='SIGNED_OUT'){
+  const refreshOrganizations = useCallback(async () => {
+    if (!user?.id) return;
+
+    const request = ++organizationRequest.current;
+    setOrganizationLoading(true);
+
+    try {
+      const data = await fetchUserOrganizations(user.id);
+      if (request !== organizationRequest.current) return;
+
+      setOrganizations(data);
+      if (data.length === 1) {
+        const result = await fetchOrganizationAuthorizations(user.id, data[0].id);
+        if (request === organizationRequest.current) {
+          setActiveOrganization({ ...result.organization, papel: result.membership.papel });
+          setOrganizationModules(result.modules);
+          setOrganizationPermissions(result.permissions);
+        }
+      }
+    } catch (error) {
+      console.error('Erro ao carregar organizações:', error);
+      if (request === organizationRequest.current) setOrganizations([]);
+    } finally {
+      if (request === organizationRequest.current) setOrganizationLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user?.id) {
+      clearOrganization();
+      return;
+    }
+    refreshOrganizations();
+    return () => { organizationRequest.current++; };
+  }, [user?.id, refreshOrganizations, clearOrganization]);
+
+  usePermissionsRealtime(user?.id, refreshProfile);
+
+  const signOut = useCallback(async (showToast = false) => {
+    if (loggingOut.current) return;
+    loggingOut.current = true;
     clearAuthTokens();
-    processSession(null);
-    return;
-   }
 
-   processSession(currentSession);
-  });
-
-  const initialVersion=authEventVersionRef.current;
-  const getInitialSession=async()=>{
-   try{
-    const{data,error}=await withTimeout(supabase.auth.getSession(),SESSION_TIMEOUT,'Tempo limite ao recuperar a sessão.');
-    if(!active||authEventVersionRef.current!==initialVersion)return;
-    if(error){
-     console.error('Erro ao recuperar sessão:',error);
-     processSession(null,true);
-     return;
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        loggingOut.current = false;
+        if (showToast) toast({ variant: 'destructive', title: 'Erro ao sair', description: error.message });
+        return { error };
+      }
+      if (showToast) toast({ title: 'Sessão encerrada', description: 'Sessão encerrada por inatividade.' });
+      return { error: null };
+    } catch (error) {
+      loggingOut.current = false;
+      return { error };
     }
-    processSession(data?.session??null,true);
-   }catch(err){
-    if(!active||authEventVersionRef.current!==initialVersion)return;
-    console.error('Falha na inicialização da autenticação:',err);
-    setSession(null);
-    setUser(null);
-    setProfile(null);
-    userIdRef.current=null;
-    profileLoadedForUserRef.current=null;
-    profileLoadingUserIdRef.current=null;
-    initializedRef.current=true;
-    setLoading(false);
-   }
-  };
+  }, [toast]);
 
-  getInitialSession();
-  return()=>{
-   active=false;
-   subscription?.unsubscribe();
-   profileRequestRef.current++;
-  };
- },[processSession]);
+  const updateActivity = useCallback(() => {
+    if (!user || loggingOut.current) return;
+    lastActivity.current = Date.now();
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => signOut(true), INACTIVITY_LIMIT);
+  }, [user, signOut]);
 
- const isAdmin=useMemo(()=>profile?.is_admin===true,[profile]);
- const dataSharingPreferences=useMemo(()=>profile?.data_sharing_preferences||{},[profile]);
+  useEffect(() => {
+    if (!user) return;
+    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach(event => window.addEventListener(event, updateActivity, { passive: true }));
+    updateActivity();
 
- const getAllowedModules=useCallback(()=>{
-  if(isAdmin)return['pessoal','igreja','igreja:tesouraria','igreja:secretaria','lm-impressoes','lm_impressoes','barbearia','entretenimento'];
-  if(!profile||!profile.allowed_modules)return[];
-  let modules=profile.allowed_modules;
-  if(typeof modules==='string'){try{modules=JSON.parse(modules)}catch(e){modules=[]}}
-  return Array.isArray(modules)?modules:[];
- },[isAdmin,profile]);
+    return () => {
+      events.forEach(event => window.removeEventListener(event, updateActivity));
+      clearTimeout(timer.current);
+    };
+  }, [user, updateActivity]);
 
- const userModules=getAllowedModules();
+  useEffect(() => {
+    let active = true;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, currentSession) => {
+      if (!active) return;
 
- const canAccessModule=useCallback(moduleName=>{
-  if(isAdmin)return true;
-  const modules=getAllowedModules(),normalizedModule=moduleName.toLowerCase().replace('-','_');
-  if(normalizedModule==='igreja')return modules.some(m=>typeof m==='string'&&(m.toLowerCase()==='igreja'||m.toLowerCase().startsWith('igreja:')));
-  if(modules.some(m=>typeof m==='string'&&m.toLowerCase().replace('-','_')===normalizedModule))return true;
-  if(normalizedModule.startsWith('igreja:')){
-   const sub=normalizedModule.split(':')[1];
-   for(const m of modules){
-    if(typeof m==='object'&&m!==null&&!Array.isArray(m)){
-     for(const[key,subMods]of Object.entries(m)){
-      if(key.toLowerCase()==='igreja'&&Array.isArray(subMods)&&subMods.map(s=>s.toLowerCase()).includes(sub))return true;
-     }
+      const currentUser = currentSession?.user || null;
+      setSession(currentSession || null);
+      setUser(currentUser);
+
+      if (event === 'SIGNED_OUT' || !currentUser) {
+        clearAuthTokens();
+        userId.current = null;
+        setProfile(null);
+        clearOrganization();
+        setLoading(false);
+        return;
+      }
+
+      if (userId.current !== currentUser.id) {
+        userId.current = currentUser.id;
+        loggingOut.current = false;
+        clearOrganization();
+      }
+
+      try {
+        const data = await timeout(ensureProfile(currentUser), 15000, 'Tempo limite ao carregar perfil.');
+        if (active && userId.current === currentUser.id) setProfile(data || null);
+      } catch (error) {
+        console.error('Erro ao carregar perfil:', error);
+        if (active) setProfile(null);
+      } finally {
+        if (active) setLoading(false);
+      }
+    });
+
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!active || error) return;
+      if (!data.session) setLoading(false);
+    }).catch(() => {
+      if (active) setLoading(false);
+    });
+
+    return () => {
+      active = false;
+      subscription?.unsubscribe();
+      profileRequest.current++;
+      organizationRequest.current++;
+    };
+  }, [ensureProfile, clearOrganization]);
+
+  const isAdmin = profile?.is_admin === true;
+  const dataSharingPreferences = profile?.data_sharing_preferences || {};
+
+  const getAllowedModules = useCallback(() => {
+    if (isAdmin) return ['pessoal', 'igreja', 'igreja:tesouraria', 'igreja:secretaria', 'lm-impressoes', 'lm_impressoes', 'barbearia', 'entretenimento'];
+    let modules = profile?.allowed_modules || [];
+    if (typeof modules === 'string') {
+      try { modules = JSON.parse(modules); } catch { modules = []; }
     }
-   }
-  }
-  return false;
- },[isAdmin,getAllowedModules]);
+    return Array.isArray(modules) ? modules : [];
+  }, [isAdmin, profile]);
 
- const signUp=useCallback(async(email,password,options)=>{
-  try{
-   const{error}=await supabase.auth.signUp({email,password,options});
-   if(error)toast({variant:'destructive',title:'Erro no Cadastro',description:error.message});
-   return{error};
-  }catch(err){return{error:err}}
- },[toast]);
+  const canAccessModule = useCallback((name) => {
+    if (isAdmin) return true;
+    if (!name) return false;
+    const normalized = name.toLowerCase().replace('-', '_');
+    return getAllowedModules().some(item =>
+      typeof item === 'string' &&
+      (item.toLowerCase().replace('-', '_') === normalized ||
+        (normalized === 'igreja' && item.toLowerCase().startsWith('igreja:')))
+    );
+  }, [isAdmin, getAllowedModules]);
 
- const signIn=useCallback(async(email,password)=>{
-  try{
-   const{error,data}=await supabase.auth.signInWithPassword({email,password});
-   if(error)toast({variant:'destructive',title:'Erro no Login',description:'Credenciais inválidas ou erro de rede.'});
-   else lastActivityRef.current=Date.now();
-   return{error,data};
-  }catch(err){return{error:err}}
- },[toast]);
+  const canAccessOrganizationModule = useCallback(name =>
+    !!activeOrganization && organizationModules.some(item =>
+      item.modulo_key?.toLowerCase() === name?.toLowerCase() && item.ativo
+    ), [activeOrganization, organizationModules]);
 
- const value=useMemo(()=>({
-  user,session,profile,loading,isAdmin,userModules,dataSharingPreferences,
-  getAllowedModules,canAccessModule,signUp,signIn,signOut,refreshProfile
- }),[user,session,profile,loading,isAdmin,userModules,dataSharingPreferences,getAllowedModules,canAccessModule,signUp,signIn,signOut,refreshProfile]);
+  const getMenuPermission = useCallback((moduleKey, menuKey) => {
+    const item = organizationPermissions.find(permission =>
+      permission.modulo_key?.toLowerCase() === moduleKey?.toLowerCase() &&
+      permission.menu_key?.toLowerCase() === menuKey?.toLowerCase()
+    );
 
- return<AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+    return {
+      pode_visualizar: item?.pode_visualizar === true,
+      pode_criar: item?.pode_criar === true,
+      pode_editar: item?.pode_editar === true,
+      pode_excluir: item?.pode_excluir === true
+    };
+  }, [organizationPermissions]);
+
+  const signIn = useCallback(async (email, password) => {
+    const result = await supabase.auth.signInWithPassword({ email, password });
+    if (result.error) toast({ variant: 'destructive', title: 'Erro no Login', description: 'Credenciais inválidas ou erro de rede.' });
+    else lastActivity.current = Date.now();
+    return result;
+  }, [toast]);
+
+  const signUp = useCallback((email, password, options) =>
+    supabase.auth.signUp({ email, password, options }), []);
+
+  const value = useMemo(() => ({
+    user, session, profile, loading, isAdmin,
+    userModules: getAllowedModules(),
+    dataSharingPreferences,
+    getAllowedModules, canAccessModule,
+    organizations, activeOrganization, organizationModules,
+    organizationPermissions, organizationLoading,
+    refreshOrganizations, selectOrganization,
+    canAccessOrganizationModule, getMenuPermission,
+    signIn, signUp, signOut, refreshProfile
+  }), [
+    user, session, profile, loading, isAdmin, getAllowedModules,
+    dataSharingPreferences, canAccessModule, organizations,
+    activeOrganization, organizationModules, organizationPermissions,
+    organizationLoading, refreshOrganizations, selectOrganization,
+    canAccessOrganizationModule, getMenuPermission,
+    signIn, signUp, signOut, refreshProfile
+  ]);
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
-export const useAuth=()=>{
- const context=useContext(AuthContext);
- if(context===undefined)throw new Error('useAuth must be used within an AuthProvider');
- return context;
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('useAuth must be used within an AuthProvider');
+  return context;
 };
+
 
