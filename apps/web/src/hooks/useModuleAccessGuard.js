@@ -4,28 +4,42 @@ import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { useToast } from '@/components/ui/use-toast';
 
 export const useModuleAccessGuard = (requiredModule) => {
-  const { canAccessModule, loading, isAdmin } = useAuth();
+  const {
+    canAccessOrganizationModule,
+    loading,
+    organizationLoading
+  } = useAuth();
+
   const navigate = useNavigate();
   const { toast } = useToast();
   const [hasAccess, setHasAccess] = useState(true);
 
   useEffect(() => {
-    if (loading || isAdmin) return;
+    if (loading || organizationLoading) return;
 
-    if (requiredModule && !canAccessModule(requiredModule)) {
-      setHasAccess(false);
+    const allowed = !requiredModule ||
+      canAccessOrganizationModule(requiredModule);
+
+    setHasAccess(allowed);
+
+    if (!allowed) {
       toast({
-        title: 'Acesso Revogado',
-        description: 'Você perdeu acesso a este módulo. Redirecionando...',
-        variant: 'destructive',
+        title: 'Acesso Restrito',
+        description: 'Você não tem acesso a este módulo.',
+        variant: 'destructive'
       });
-      // Delay slightly so the user sees the toast before navigation
+
       const timer = setTimeout(() => navigate('/modules'), 1500);
       return () => clearTimeout(timer);
-    } else {
-      setHasAccess(true);
     }
-  }, [canAccessModule, requiredModule, loading, isAdmin, navigate, toast]);
+  }, [
+    requiredModule,
+    loading,
+    organizationLoading,
+    canAccessOrganizationModule,
+    navigate,
+    toast
+  ]);
 
   return { hasAccess, shouldRedirect: !hasAccess };
 };
