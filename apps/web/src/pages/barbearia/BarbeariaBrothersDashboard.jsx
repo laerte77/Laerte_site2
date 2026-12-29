@@ -21,26 +21,20 @@ import ConsultaClientesDebito from'@/components/barbearia/consultas/ConsultaClie
 import BarbeariaDatabaseTest from'@/components/barbearia/BarbeariaDatabaseTest.jsx';
 import{DeviceContext}from'@/App.jsx';
 import{Helmet}from'react-helmet';
-import{useModuleAccessGuard}from'@/hooks/useModuleAccessGuard';
 import{cn}from'@/lib/utils';
 
 const BarbeariaBrothersDashboard=()=>{
  const{isMobile}=useContext(DeviceContext),location=useLocation();
  const[isSidebarOpen,setSidebarOpen]=useState(!isMobile);
 
- useModuleAccessGuard('barbearia');
-
  useEffect(()=>setSidebarOpen(!isMobile),[isMobile]);
  useEffect(()=>{if(isMobile)setSidebarOpen(false)},[location.pathname,isMobile]);
 
  return <div className="flex h-screen overflow-hidden bg-gradient-professional font-sans text-[#A9A9A9]" style={{'--primary':'var(--neon-gold)','--ring':'var(--neon-gold)'}}>
   <Helmet><title>Barbearia Brothers</title></Helmet>
-
   <Sidebar isOpen={isSidebarOpen} setOpen={setSidebarOpen} isMobile={isMobile}/>
-
   <div className={cn('flex flex-1 flex-col transition-[margin] duration-300 motion-reduce:transition-none',!isMobile&&(isSidebarOpen?'ml-60':'ml-20'))}>
    <Header toggleSidebar={()=>setSidebarOpen(v=>!v)} isSidebarOpen={isSidebarOpen}/>
-
    <main className="flex-1 overflow-x-hidden overflow-y-auto bg-transparent p-4 md:p-6 lg:p-8 [&_.neon-card]:neon-border-gold [&_.neon-card]:neon-hover-gold">
     <div className="w-full">
      <Routes>
@@ -66,7 +60,6 @@ const BarbeariaBrothersDashboard=()=>{
     </div>
    </main>
   </div>
-
   {isMobile&&isSidebarOpen&&<div className="fixed inset-0 z-30 bg-black/80 backdrop-blur-sm" onClick={()=>setSidebarOpen(false)} aria-hidden="true"/>}
  </div>;
 };
