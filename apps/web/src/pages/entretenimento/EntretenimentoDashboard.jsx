@@ -22,7 +22,6 @@ import ConsultaContribuicoes from'@/components/entretenimento/relatorios/Consult
 import ConsultaDespesas from'@/components/entretenimento/relatorios/ConsultaDespesas';
 import EntretenimentoDatabaseTest from'@/components/entretenimento/EntretenimentoDatabaseTest';
 import{useAuth}from'@/contexts/SupabaseAuthContext';
-import{useModuleAccessGuard}from'@/hooks/useModuleAccessGuard';
 import{DeviceContext}from'@/App';
 import{cn}from'@/lib/utils';
 import{Loader2}from'lucide-react';
@@ -30,8 +29,6 @@ import{Loader2}from'lucide-react';
 const EntretenimentoDashboard=()=>{
  const navigate=useNavigate(),location=useLocation(),{toast}=useToast(),{session,loading}=useAuth(),{isMobile}=useContext(DeviceContext);
  const[isSidebarOpen,setSidebarOpen]=useState(!isMobile);
-
- useModuleAccessGuard('entretenimento');
 
  useEffect(()=>{
   if(!loading&&!session){
@@ -44,13 +41,12 @@ const EntretenimentoDashboard=()=>{
  useEffect(()=>{if(isMobile)setSidebarOpen(false)},[location.pathname,isMobile]);
 
  if(loading)return <div className="flex h-screen items-center justify-center bg-transparent text-foreground" role="status" aria-live="polite"><Loader2 className="h-10 w-10 animate-spin text-[hsl(var(--neon-orange))] motion-reduce:animate-none"/></div>;
+ if(!session)return null;
 
  return <div className="flex min-h-screen w-full bg-gradient-professional" style={{'--primary':'var(--neon-orange)','--ring':'var(--neon-orange)'}}>
   <Sidebar isOpen={isSidebarOpen} setOpen={setSidebarOpen} isMobile={isMobile}/>
-
   <div className={cn('flex flex-1 flex-col transition-[margin] duration-300 motion-reduce:transition-none',!isMobile&&(isSidebarOpen?'ml-60':'ml-20'))}>
    <Header toggleSidebar={()=>setSidebarOpen(v=>!v)} isSidebarOpen={isSidebarOpen}/>
-
    <main className="flex-1 overflow-y-auto bg-transparent p-3 sm:p-4 md:p-6 lg:p-8 [&_.neon-card]:neon-border-orange [&_.neon-card]:neon-hover-orange">
     <Routes>
      <Route path="/" element={<DashboardHome/>}/>
@@ -74,10 +70,10 @@ const EntretenimentoDashboard=()=>{
     </Routes>
    </main>
   </div>
-
   {isMobile&&isSidebarOpen&&<div className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm" onClick={()=>setSidebarOpen(false)} aria-hidden="true"/>}
   <Toaster/>
  </div>;
 };
 
 export default EntretenimentoDashboard;
+
