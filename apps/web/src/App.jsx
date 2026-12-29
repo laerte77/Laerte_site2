@@ -30,25 +30,41 @@ import MobileOptimizedLayout from '@/components/MobileOptimizedLayout.jsx';
 
 export const DeviceContext = createContext();
 
-const PrivateRoute = ({ children, adminOnly = false, requiredModule = null }) => {
+const PrivateRoute = ({
+  children,
+  adminOnly = false,
+  requiredModule = null
+}) => {
   const {
-    user, isAdmin, loading, canAccessModule,
-    organizations, activeOrganization,
-    organizationLoading, canAccessOrganizationModule
+    user,
+    isAdmin,
+    loading,
+    organizations,
+    activeOrganization,
+    organizationLoading,
+    canAccessOrganizationModule
   } = useAuth();
 
   const { toast } = useToast();
 
   const waiting = !!user && (loading || organizationLoading);
 
-  const moduleDenied = !loading && !organizationLoading && !!user &&
-    !!requiredModule && (
-      organizations.length
-        ? !activeOrganization || !canAccessOrganizationModule(requiredModule)
-        : !canAccessModule(requiredModule)
+  const moduleDenied =
+    !loading &&
+    !organizationLoading &&
+    !!user &&
+    !!requiredModule &&
+    (
+      !activeOrganization ||
+      !organizations.some(org => org.id === activeOrganization.id) ||
+      !canAccessOrganizationModule(requiredModule)
     );
 
-  const adminDenied = !loading && !!user && adminOnly && !isAdmin;
+  const adminDenied =
+    !loading &&
+    !!user &&
+    adminOnly &&
+    !isAdmin;
 
   useEffect(() => {
     if (!moduleDenied && !adminDenied) return;
@@ -71,7 +87,10 @@ const PrivateRoute = ({ children, adminOnly = false, requiredModule = null }) =>
   }
 
   if (!user) return <Navigate to="/login" replace />;
-  if (moduleDenied || adminDenied) return <Navigate to="/" replace />;
+
+  if (moduleDenied || adminDenied) {
+    return <Navigate to="/" replace />;
+  }
 
   return children;
 };
@@ -89,7 +108,10 @@ function App() {
       }}>
         <Helmet>
           <title>Sistema Empresarial - Gestão Integrada</title>
-          <meta name="description" content="Sistema empresarial completo com múltiplos módulos de gestão." />
+          <meta
+            name="description"
+            content="Sistema empresarial completo com múltiplos módulos de gestão."
+          />
         </Helmet>
 
         <div className="dark min-h-screen bg-gradient-professional text-foreground">
@@ -102,28 +124,148 @@ function App() {
                 <Routes>
                   <Route path="/loading" element={<LoadingScreen />} />
                   <Route path="/login" element={<Login />} />
-                  <Route path="/" element={<PrivateRoute><ModuleSelectionScreen /></PrivateRoute>} />
-                  <Route path="/modules" element={<PrivateRoute><ModuleSelectionScreen /></PrivateRoute>} />
-                  <Route path="/register" element={<PrivateRoute adminOnly><Register /></PrivateRoute>} />
 
-                  <Route path="/pessoal/dashboard/home" element={<Navigate to="/pessoal/dashboard" replace />} />
-                  <Route path="/lm-impressoes/dashboard/home" element={<Navigate to="/lm-impressoes/dashboard" replace />} />
-                  <Route path="/igreja/tesouraria/home" element={<Navigate to="/igreja/tesouraria" replace />} />
+                  <Route
+                    path="/"
+                    element={
+                      <PrivateRoute>
+                        <ModuleSelectionScreen />
+                      </PrivateRoute>
+                    }
+                  />
 
-                  <Route path="/pessoal/dashboard/*" element={<PrivateRoute requiredModule="pessoal"><PessoalDashboard /></PrivateRoute>} />
-                  <Route path="/lm-impressoes/dashboard/*" element={<PrivateRoute requiredModule="lm-impressoes"><LmImpressoesDashboard /></PrivateRoute>} />
-                  <Route path="/barbearia/dashboard/*" element={<PrivateRoute requiredModule="barbearia"><BarbeariaBrothersDashboard /></PrivateRoute>} />
-                  <Route path="/comercial/dashboard/*" element={<PrivateRoute requiredModule="comercial"><ComercialDashboard /></PrivateRoute>} />
+                  <Route
+                    path="/modules"
+                    element={
+                      <PrivateRoute>
+                        <ModuleSelectionScreen />
+                      </PrivateRoute>
+                    }
+                  />
 
-                  <Route path="/igreja" element={<PrivateRoute requiredModule="igreja"><IgrejaSubmoduleSelection /></PrivateRoute>} />
-                  <Route path="/igreja/tesouraria/*" element={<PrivateRoute requiredModule="igreja:tesouraria"><IgrejaDashboard /></PrivateRoute>} />
-                  <Route path="/igreja/secretaria/*" element={<PrivateRoute requiredModule="igreja:secretaria"><IgrejaSecretariaDashboard /></PrivateRoute>} />
+                  <Route
+                    path="/register"
+                    element={
+                      <PrivateRoute adminOnly>
+                        <Register />
+                      </PrivateRoute>
+                    }
+                  />
 
-                  <Route path="/igreja/tesouraria/relatorios/entradas-despesas-pdf" element={<PrivateRoute requiredModule="igreja:tesouraria"><RelatorioEntradasDespesasPDF /></PrivateRoute>} />
-                  <Route path="/igreja/relatorios/entradas-despesas-pdf" element={<Navigate to="/igreja/tesouraria/relatorios/entradas-despesas-pdf" replace />} />
+                  <Route
+                    path="/pessoal/dashboard/home"
+                    element={<Navigate to="/pessoal/dashboard" replace />}
+                  />
 
-                  <Route path="/entretenimento/dashboard/home" element={<PrivateRoute requiredModule="entretenimento"><EntretenimentoDashboardHome /></PrivateRoute>} />
-                  <Route path="/entretenimento/dashboard/*" element={<PrivateRoute requiredModule="entretenimento"><EntretenimentoDashboard /></PrivateRoute>} />
+                  <Route
+                    path="/lm-impressoes/dashboard/home"
+                    element={<Navigate to="/lm-impressoes/dashboard" replace />}
+                  />
+
+                  <Route
+                    path="/igreja/tesouraria/home"
+                    element={<Navigate to="/igreja/tesouraria" replace />}
+                  />
+
+                  <Route
+                    path="/pessoal/dashboard/*"
+                    element={
+                      <PrivateRoute requiredModule="pessoal">
+                        <PessoalDashboard />
+                      </PrivateRoute>
+                    }
+                  />
+
+                  <Route
+                    path="/lm-impressoes/dashboard/*"
+                    element={
+                      <PrivateRoute requiredModule="lm-impressoes">
+                        <LmImpressoesDashboard />
+                      </PrivateRoute>
+                    }
+                  />
+
+                  <Route
+                    path="/barbearia/dashboard/*"
+                    element={
+                      <PrivateRoute requiredModule="barbearia">
+                        <BarbeariaBrothersDashboard />
+                      </PrivateRoute>
+                    }
+                  />
+
+                  <Route
+                    path="/comercial/dashboard/*"
+                    element={
+                      <PrivateRoute requiredModule="comercial">
+                        <ComercialDashboard />
+                      </PrivateRoute>
+                    }
+                  />
+
+                  <Route
+                    path="/igreja"
+                    element={
+                      <PrivateRoute requiredModule="igreja">
+                        <IgrejaSubmoduleSelection />
+                      </PrivateRoute>
+                    }
+                  />
+
+                  <Route
+                    path="/igreja/tesouraria/*"
+                    element={
+                      <PrivateRoute requiredModule="igreja:tesouraria">
+                        <IgrejaDashboard />
+                      </PrivateRoute>
+                    }
+                  />
+
+                  <Route
+                    path="/igreja/secretaria/*"
+                    element={
+                      <PrivateRoute requiredModule="igreja:secretaria">
+                        <IgrejaSecretariaDashboard />
+                      </PrivateRoute>
+                    }
+                  />
+
+                  <Route
+                    path="/igreja/tesouraria/relatorios/entradas-despesas-pdf"
+                    element={
+                      <PrivateRoute requiredModule="igreja:tesouraria">
+                        <RelatorioEntradasDespesasPDF />
+                      </PrivateRoute>
+                    }
+                  />
+
+                  <Route
+                    path="/igreja/relatorios/entradas-despesas-pdf"
+                    element={
+                      <Navigate
+                        to="/igreja/tesouraria/relatorios/entradas-despesas-pdf"
+                        replace
+                      />
+                    }
+                  />
+
+                  <Route
+                    path="/entretenimento/dashboard/home"
+                    element={
+                      <PrivateRoute requiredModule="entretenimento">
+                        <EntretenimentoDashboardHome />
+                      </PrivateRoute>
+                    }
+                  />
+
+                  <Route
+                    path="/entretenimento/dashboard/*"
+                    element={
+                      <PrivateRoute requiredModule="entretenimento">
+                        <EntretenimentoDashboard />
+                      </PrivateRoute>
+                    }
+                  />
 
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
@@ -137,5 +279,4 @@ function App() {
 }
 
 export default App;
-
 
