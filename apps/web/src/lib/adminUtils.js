@@ -3,51 +3,39 @@ import { supabase } from '@/lib/customSupabaseClient';
 export const createUserWithModules = async (
   email,
   password,
-  modules,
-  sharingPreferences = {},
-  nome = ''
+  organizationId,
+  nome,
+  sharingPreferences = {}
 ) => {
-  try {
-    const { data: authData, error: authError } = await supabase.functions.invoke('create-user', {
-      body: { email, password, allowed_modules: modules }
+  const normalizedEmail = email.trim().toLowerCase();
+
+  const { data, error } = await supabase.functions.invoke('create-user', {
+    body: {
+      email: normalizedEmail,
+      password,
+      nome: nome.trim(),
+      organization_id: organizationId
+    }
+  });
+
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
+
+  const userId = data?.user?.id;
+  if (!userId) throw new Error('Usuário criado sem identificação.');
+
+  const { error: systemError } = await supabase
+    .from('usuarios_sistema')
+    .insert({
+      id: userId,
+      email: normalizedEmail,
+      modulos_acesso: [],
+      data_sharing_preferences: sharingPreferences
     });
 
-    if (authError) throw authError;
-    if (authData?.error) throw new Error(authData.error);
+  if (systemError) throw systemError;
 
-    const { data: usersData, error: usersError } = await supabase.functions.invoke('list-users');
-    if (usersError) throw usersError;
-
-    const newUser = usersData?.users?.find(u => u.email === email);
-    if (!newUser) throw new Error('Usuário criado, mas não foi possível localizá-lo para vínculo.');
-
-    const { error: dbError } = await supabase
-      .from('usuarios_sistema')
-      .insert([{
-        id: newUser.id,
-        email,
-        modulos_acesso: modules,
-        data_sharing_preferences: sharingPreferences
-      }]);
-
-    if (dbError) throw dbError;
-
-    const { error: profileError } = await supabase
-      .from('profiles')
-      .update({
-        nome: nome.trim(),
-        allowed_modules: modules,
-        data_sharing_preferences: sharingPreferences
-      })
-      .eq('id', newUser.id);
-
-    if (profileError) throw profileError;
-
-    return { success: true, user: newUser };
-  } catch (error) {
-    console.error('Error in createUserWithModules:', error);
-    throw error;
-  }
+  return { success: true, user: data.user };
 };
 
 export const updateUserModules = async (
@@ -58,78 +46,65 @@ export const updateUserModules = async (
   sharingPreferences = {},
   nome
 ) => {
-  try {
-    const { error: dbError } = await supabase
-      .from('usuarios_sistema')
-      .update({
-        modulos_acesso: modules,
-        data_sharing_preferences: sharingPreferences,
-        atualizado_em: new Date().toISOString()
-      })
-      .eq('id', userId);
+  const { error: dbError } = await supabase
+    .from('usuarios_sistema')
+    .update({
+      modulos_acesso: modules,
+      data_sharing_preferences: sharingPreferences,
+      atualizado_em: new Date().toISOString()
+    })
+    .eq('id', userId);
 
-    if (dbError) throw dbError;
+  if (dbError) throw dbError;
 
-    const profileUpdate = {
-      allowed_modules: modules,
-      data_sharing_preferences: sharingPreferences
-    };
+  const profileUpdate = {
+    allowed_modules: modules,
+    data_sharing_preferences: sharingPreferences
+  };
 
-    if (typeof nome === 'string') {
-      profileUpdate.nome = nome.trim();
-    }
+  if (typeof nome === 'string') profileUpdate.nome = nome.trim();
 
-    const { error: profileError } = await supabase
-      .from('profiles')
-      .update(profileUpdate)
-      .eq('id', userId);
+  const { error: profileError } = await supabase
+    .from('profiles')
+    .update(profileUpdate)
+    .eq('id', userId);
 
-    if (profileError) throw profileError;
+  if (profileError) throw profileError;
 
-    return { success: true };
-  } catch (error) {
-    console.error('Error in updateUserModules:', error);
-    throw error;
-  }
+  return { success: true };
 };
 
 export const deleteUser = async (userId, force = false) => {
-  try {
-    const { data: { session } } = await supabase.auth.getSession();
-    const supabaseUrl = supabase.supabaseUrl;
-    const supabaseKey = supabase.supabaseKey;
+  const { data: { session } } = await supabase.auth.getSession();
+  const supabaseUrl = supabase.supabaseUrl;
+  const supabaseKey = supabase.supabaseKey;
 
-    if (!supabaseUrl) {
-      throw new Error('Supabase URL is missing');
-    }
+  if (!supabaseUrl) throw new Error('Supabase URL não encontrada.');
 
-    const res = await fetch(`${supabaseUrl}/functions/v1/delete-user-by-id`, {
+  const response = await fetch(
+    `${supabaseUrl}/functions/v1/delete-user-by-id`,
+    {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${session?.access_token}`,
+        Authorization: `Bearer ${session?.access_token}`,
         'Content-Type': 'application/json',
-        'apikey': supabaseKey
+        apikey: supabaseKey
       },
       body: JSON.stringify({ userId, force })
-    });
-
-    if (res.status === 409) {
-      const body = await res.json();
-      return { success: false, status: 409, tables: body.tables };
     }
+  );
 
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({
-        error: 'Erro desconhecido ao deletar.'
-      }));
-      throw new Error(body.error || 'Falha na comunicação com o servidor ao deletar usuário.');
-    }
-
-    return { success: true };
-  } catch (error) {
-    console.error('Error in deleteUser:', error);
-    throw error;
+  if (response.status === 409) {
+    const body = await response.json();
+    return { success: false, status: 409, tables: body.tables };
   }
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error || 'Falha ao excluir usuário.');
+  }
+
+  return { success: true };
 };
 
 export const getAllUsers = async () => {
@@ -142,7 +117,6 @@ export const getAllUsers = async () => {
     if (error) throw error;
 
     const userIds = (data || []).map(user => user.id);
-
     let profilesById = {};
 
     if (userIds.length) {
@@ -158,16 +132,20 @@ export const getAllUsers = async () => {
       );
     }
 
-    const users = (data || []).map(user => ({
-      ...user,
-      nome: profilesById[user.id]?.nome || ''
-    }));
-
-    return { success: true, users };
+    return {
+      success: true,
+      users: (data || []).map(user => ({
+        ...user,
+        nome: profilesById[user.id]?.nome || ''
+      }))
+    };
   } catch (error) {
-    console.error('Error in getAllUsers:', error);
+    console.error('Erro ao buscar usuários:', error);
 
-    const { data: edgeData } = await supabase.functions.invoke('list-users');
+    const { data: edgeData, error: edgeError } =
+      await supabase.functions.invoke('list-users');
+
+    if (edgeError) throw error;
 
     if (edgeData?.users) {
       return {
