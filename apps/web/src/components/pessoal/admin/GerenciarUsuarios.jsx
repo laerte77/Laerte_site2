@@ -1,13 +1,13 @@
 import React,{useState,useEffect,useMemo,useCallback}from'react';
-import{ Edit,Trash,Users,Loader2,AlertTriangle,ShieldAlert,ChevronRight, UserPlus,RefreshCw,Search }from'lucide-react';
+import{Edit,Trash,Users,Loader2,AlertTriangle,ShieldAlert,ChevronRight,UserPlus,RefreshCw,Search}from'lucide-react';
 import{Button}from'@/components/ui/button';
 import{Input}from'@/components/ui/input';
 import{Label}from'@/components/ui/label';
 import{Checkbox}from'@/components/ui/checkbox';
 import{Switch}from'@/components/ui/switch';
 import{Badge}from'@/components/ui/badge';
-import{ Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription, DialogFooter,DialogClose }from'@/components/ui/dialog';
-import{ AlertDialog,AlertDialogAction,AlertDialogCancel,AlertDialogContent, AlertDialogDescription,AlertDialogFooter,AlertDialogHeader, AlertDialogTitle,AlertDialogTrigger }from'@/components/ui/alert-dialog';
+import{Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription,DialogFooter,DialogClose}from'@/components/ui/dialog';
+import{AlertDialog,AlertDialogAction,AlertDialogCancel,AlertDialogContent,AlertDialogDescription,AlertDialogFooter,AlertDialogHeader,AlertDialogTitle,AlertDialogTrigger}from'@/components/ui/alert-dialog';
 import{Card,CardContent,CardHeader,CardTitle}from'@/components/ui/card';
 import{useToast}from'@/components/ui/use-toast';
 import{getAllUsers,updateUserModules,deleteUser}from'@/lib/adminUtils';
@@ -33,8 +33,7 @@ const hasModule=(modulesArray,modId)=>
   }
 
   if(typeof mod==='object'&&mod&&!Array.isArray(mod)){
-   return Object.keys(mod)
-    .some(key=>key.toLowerCase()===modId.toLowerCase());
+   return Object.keys(mod).some(key=>key.toLowerCase()===modId.toLowerCase());
   }
 
   return false;
@@ -42,11 +41,10 @@ const hasModule=(modulesArray,modId)=>
 
 const getSelectedSubmodules=(modulesArray,modId)=>{
  const matches=modulesArray
-  .filter(
-   mod=>
-    typeof mod==='string'&&
-    getBaseModuleId(mod).toLowerCase()===modId.toLowerCase()&&
-    mod.includes(':')
+  .filter(mod=>
+   typeof mod==='string'&&
+   getBaseModuleId(mod).toLowerCase()===modId.toLowerCase()&&
+   mod.includes(':')
   )
   .map(mod=>{
    const sub=mod.split(':')[1];
@@ -57,9 +55,7 @@ const getSelectedSubmodules=(modulesArray,modId)=>{
 
  for(const mod of modulesArray){
   if(typeof mod==='object'&&mod&&!Array.isArray(mod)){
-   const key=Object.keys(mod).find(
-    k=>k.toLowerCase()===modId.toLowerCase()
-   );
+   const key=Object.keys(mod).find(k=>k.toLowerCase()===modId.toLowerCase());
 
    if(key&&Array.isArray(mod[key])&&mod[key].length){
     return mod[key];
@@ -81,6 +77,7 @@ const GerenciarUsuarios=()=>{
  const[isEditOpen,setEditOpen]=useState(false);
  const[editingUser,setEditingUser]=useState(null);
  const[editFormData,setEditFormData]=useState({
+  nome:'',
   modules:[],
   sharingPreferences:{}
  });
@@ -129,13 +126,14 @@ const GerenciarUsuarios=()=>{
   if(!term)return users;
 
   return users.filter(user=>{
+   const nome=String(user.nome||'').toLowerCase();
    const email=String(user.email||'').toLowerCase();
 
    const modules=Array.isArray(user.modulos_acesso)
     ?JSON.stringify(user.modulos_acesso).toLowerCase()
     :'';
 
-   return email.includes(term)||modules.includes(term);
+   return nome.includes(term)||email.includes(term)||modules.includes(term);
   });
  },[users,search]);
 
@@ -153,9 +151,7 @@ const GerenciarUsuarios=()=>{
 
      if(Array.isArray(mod[key])&&mod[key].length){
       mod[key].forEach(sub=>{
-       normalized.push(
-        `${key.toLowerCase()}:${sub.toLowerCase()}`
-       );
+       normalized.push(`${key.toLowerCase()}:${sub.toLowerCase()}`);
       });
      }else{
       normalized.push(key.toLowerCase());
@@ -165,6 +161,7 @@ const GerenciarUsuarios=()=>{
   }
 
   setEditFormData({
+   nome:user.nome||'',
    modules:normalized,
    sharingPreferences:user.data_sharing_preferences||{}
   });
@@ -187,10 +184,7 @@ const GerenciarUsuarios=()=>{
   }
 
   if(moduleDef.submodules?.length){
-   setSubModalConfig({
-    isOpen:true,
-    module:moduleDef
-   });
+   setSubModalConfig({isOpen:true,module:moduleDef});
    return;
   }
 
@@ -238,10 +232,7 @@ const GerenciarUsuarios=()=>{
    };
   });
 
-  setSubModalConfig({
-   isOpen:false,
-   module:null
-  });
+  setSubModalConfig({isOpen:false,module:null});
  };
 
  const handleSharingToggle=(moduleId,value)=>{
@@ -256,6 +247,16 @@ const GerenciarUsuarios=()=>{
 
  const handleEditSubmit=async e=>{
   e.preventDefault();
+
+  if(!editFormData.nome.trim()){
+   toast({
+    title:'Nome obrigatório',
+    description:'Informe o nome completo do usuário.',
+    variant:'destructive'
+   });
+   return;
+  }
+
   setSaving(true);
 
   try{
@@ -264,12 +265,13 @@ const GerenciarUsuarios=()=>{
     editingUser.email,
     null,
     editFormData.modules,
-    editFormData.sharingPreferences
+    editFormData.sharingPreferences,
+    editFormData.nome.trim()
    );
 
    toast({
     title:'Sucesso!',
-    description:'Permissões atualizadas com sucesso.',
+    description:'Nome, permissões e compartilhamentos atualizados.',
     className:'bg-green-500 text-white border-none'
    });
 
@@ -323,10 +325,7 @@ const GerenciarUsuarios=()=>{
   setIsForceDeleting(true);
 
   try{
-   const response=await deleteUser(
-    forceDeleteData.user.id,
-    true
-   );
+   const response=await deleteUser(forceDeleteData.user.id,true);
 
    if(response.success){
     toast({
@@ -373,16 +372,13 @@ const GerenciarUsuarios=()=>{
       </h1>
 
       <p className="text-sm text-muted-foreground">
-       Visualize, edite acessos e gerencie compartilhamentos.
+       Gerencie identificação, acessos e compartilhamentos.
       </p>
      </div>
     </div>
 
     <div className="flex flex-wrap gap-2">
-     <Button
-      variant="outline"
-      onClick={fetchUsers}
-     >
+     <Button variant="outline" onClick={fetchUsers}>
       <RefreshCw className="mr-2 h-4 w-4"/>
       Atualizar
      </Button>
@@ -405,7 +401,7 @@ const GerenciarUsuarios=()=>{
       <Input
        value={search}
        onChange={e=>setSearch(e.target.value)}
-       placeholder="Pesquisar por e-mail ou módulo..."
+       placeholder="Pesquisar por nome, e-mail ou módulo..."
        className="bg-input pl-9"
       />
      </div>
@@ -433,9 +429,7 @@ const GerenciarUsuarios=()=>{
       </CardTitle>
      </CardHeader>
      <CardContent>
-      <p className="text-2xl font-bold">
-       {filteredUsers.length}
-      </p>
+      <p className="text-2xl font-bold">{filteredUsers.length}</p>
      </CardContent>
     </Card>
    </div>
@@ -452,149 +446,102 @@ const GerenciarUsuarios=()=>{
       <table className="w-full text-sm">
        <thead>
         <tr className="border-b border-border bg-muted/30">
-         <th className="p-4 text-left font-semibold text-muted-foreground">
-          E-mail
-         </th>
-         <th className="p-4 text-left font-semibold text-muted-foreground">
-          Módulos & Compartilhamento
-         </th>
-         <th className="w-28 p-4 text-right font-semibold text-muted-foreground">
-          Ações
-         </th>
+         <th className="p-4 text-left font-semibold text-muted-foreground">Nome</th>
+         <th className="p-4 text-left font-semibold text-muted-foreground">E-mail</th>
+         <th className="p-4 text-left font-semibold text-muted-foreground">Módulos & Compartilhamento</th>
+         <th className="w-28 p-4 text-right font-semibold text-muted-foreground">Ações</th>
         </tr>
        </thead>
 
        <tbody>
         {loading?(
          <tr>
-          <td colSpan={3} className="p-12 text-center text-muted-foreground">
+          <td colSpan={4} className="p-12 text-center text-muted-foreground">
            <Loader2 className="mx-auto mb-2 h-7 w-7 animate-spin"/>
            Carregando usuários...
           </td>
          </tr>
         ):filteredUsers.length===0?(
          <tr>
-          <td colSpan={3} className="p-12 text-center text-muted-foreground">
+          <td colSpan={4} className="p-12 text-center text-muted-foreground">
            <Users className="mx-auto mb-2 h-10 w-10 opacity-50"/>
            Nenhum usuário encontrado.
           </td>
          </tr>
         ):(
          filteredUsers.map(user=>{
-          const safeModules=Array.isArray(user.modulos_acesso)
-           ?user.modulos_acesso
-           :[];
-
+          const safeModules=Array.isArray(user.modulos_acesso)?user.modulos_acesso:[];
           const displayModules={};
 
           safeModules.forEach(mod=>{
            if(typeof mod==='string'){
             if(mod.includes(':')){
              const[base,sub]=mod.split(':');
-
-             if(!displayModules[base]){
-              displayModules[base]=[];
-             }
-
-             displayModules[base].push(
-              sub.charAt(0).toUpperCase()+sub.slice(1)
-             );
+             if(!displayModules[base])displayModules[base]=[];
+             displayModules[base].push(sub.charAt(0).toUpperCase()+sub.slice(1));
             }else{
-             if(!displayModules[mod]){
-              displayModules[mod]=[];
-             }
+             if(!displayModules[mod])displayModules[mod]=[];
             }
-           }else if(
-            typeof mod==='object'&&
-            mod&&!Array.isArray(mod)
-           ){
+           }else if(typeof mod==='object'&&mod&&!Array.isArray(mod)){
             const key=Object.keys(mod)[0];
-
-            if(!displayModules[key]){
-             displayModules[key]=[];
-            }
-
-            if(Array.isArray(mod[key])){
-             displayModules[key].push(...mod[key]);
-            }
+            if(!displayModules[key])displayModules[key]=[];
+            if(Array.isArray(mod[key]))displayModules[key].push(...mod[key]);
            }
           });
 
           return(
-           <tr
-            key={user.id}
-            className="border-b border-border last:border-0 hover:bg-muted/20"
-           >
+           <tr key={user.id} className="border-b border-border last:border-0 hover:bg-muted/20">
             <td className="p-4 align-top font-medium">
-             {user.email}
+             <div>{user.nome||'Nome não informado'}</div>
+             {!user.nome&&(
+              <span className="text-xs font-normal text-amber-400">
+               Cadastro pendente
+              </span>
+             )}
             </td>
+
+            <td className="p-4 align-top">{user.email}</td>
 
             <td className="p-4">
              <div className="flex flex-wrap gap-2">
               {Object.keys(displayModules).length?(
-               Object.entries(displayModules).map(
-                ([modName,subs])=>{
-                 const details=subs.length
-                  ?` (${subs.join(', ')})`
-                  :'';
+               Object.entries(displayModules).map(([modName,subs])=>{
+                const details=subs.length?` (${subs.join(', ')})`:'';
+                const sharingKey=modName.toLowerCase().replace('-','_');
+                const shared=user.data_sharing_preferences?.[sharingKey]!==false;
 
-                 const sharingKey=
-                  modName
-                   .toLowerCase()
-                   .replace('-','_');
-
-                 const shared=
-                  user.data_sharing_preferences?.[
-                   sharingKey
-                  ]!==false;
-
-                 return(
-                  <div
-                   key={modName}
-                   className="max-w-[180px] rounded-lg border border-border/50 bg-background/40 p-1.5"
+                return(
+                 <div key={modName} className="max-w-[180px] rounded-lg border border-border/50 bg-background/40 p-1.5">
+                  <Badge
+                   variant="outline"
+                   className="w-full justify-center border-[hsl(var(--neon-pessoal)/.20)] bg-[hsl(var(--neon-pessoal)/.05)] text-[10px] uppercase tracking-wider text-[hsl(var(--neon-pessoal))]"
                   >
-                   <Badge
-                    variant="outline"
-                    className="w-full justify-center border-[hsl(var(--neon-pessoal)/.20)] bg-[hsl(var(--neon-pessoal)/.05)] text-[10px] uppercase tracking-wider text-[hsl(var(--neon-pessoal))]"
-                   >
-                    <span className="truncate">
-                     {modName}
-                     {details}
-                    </span>
-                   </Badge>
+                   <span className="truncate">{modName}{details}</span>
+                  </Badge>
 
-                   <span className={`mt-1 block rounded px-1 py-0.5 text-center text-[9px] font-bold tracking-widest ${
-                    shared
-                     ?'bg-emerald-500/10 text-emerald-400'
-                     :'bg-red-500/10 text-red-400'
-                   }`}>
-                    COMPART.: {shared?'SIM':'NÃO'}
-                   </span>
-                  </div>
-                 );
-                }
-               )
+                  <span className={`mt-1 block rounded px-1 py-0.5 text-center text-[9px] font-bold tracking-widest ${
+                   shared?'bg-emerald-500/10 text-emerald-400':'bg-red-500/10 text-red-400'
+                  }`}>
+                   COMPART.: {shared?'SIM':'NÃO'}
+                  </span>
+                 </div>
+                );
+               })
               ):(
-               <Badge
-                variant="destructive"
-                className="uppercase"
-               >
-                Acesso restrito
-               </Badge>
+               <Badge variant="destructive" className="uppercase">Acesso restrito</Badge>
               )}
              </div>
             </td>
 
             <td className="p-4 align-top">
              <div className="flex items-center justify-end gap-1">
-
               <Button
                variant="ghost"
                size="icon"
                onClick={()=>handleEditClick(user)}
                disabled={deletingId===user.id}
                className="text-blue-400 hover:bg-blue-500/10 hover:text-blue-300"
-               title="Gerenciar permissões"
+               title="Editar nome e permissões"
               >
                <Edit className="h-4 w-4"/>
               </Button>
@@ -608,32 +555,21 @@ const GerenciarUsuarios=()=>{
                  className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
                  title="Excluir usuário"
                 >
-                 {deletingId===user.id?(
-                  <Loader2 className="h-4 w-4 animate-spin"/>
-                 ):(
-                  <Trash className="h-4 w-4"/>
-                 )}
+                 {deletingId===user.id?<Loader2 className="h-4 w-4 animate-spin"/>:<Trash className="h-4 w-4"/>}
                 </Button>
                </AlertDialogTrigger>
 
                <AlertDialogContent className="dark-pessoal border-border bg-card">
                 <AlertDialogHeader>
-                 <AlertDialogTitle className="text-red-400">
-                  Excluir Usuário
-                 </AlertDialogTitle>
-
+                 <AlertDialogTitle className="text-red-400">Excluir Usuário</AlertDialogTitle>
                  <AlertDialogDescription>
-                  Tem certeza que deseja excluir{' '}
-                  <strong>{user.email}</strong>?
+                  Tem certeza que deseja excluir <strong>{user.nome||user.email}</strong>?
                   O sistema verificará se existem dados vinculados.
                  </AlertDialogDescription>
                 </AlertDialogHeader>
 
                 <AlertDialogFooter>
-                 <AlertDialogCancel>
-                  Cancelar
-                 </AlertDialogCancel>
-
+                 <AlertDialogCancel>Cancelar</AlertDialogCancel>
                  <AlertDialogAction
                   onClick={()=>handleInitialDelete(user)}
                   className="bg-red-600 text-white hover:bg-red-700"
@@ -655,31 +591,39 @@ const GerenciarUsuarios=()=>{
     </CardContent>
    </Card>
 
-   <Dialog
-    open={isEditOpen}
-    onOpenChange={setEditOpen}
-   >
+   <Dialog open={isEditOpen} onOpenChange={setEditOpen}>
     <DialogContent className="dark-pessoal flex max-h-[90vh] flex-col border-border bg-card sm:max-w-[600px]">
      <DialogHeader>
       <DialogTitle className="text-[hsl(var(--neon-pessoal))]">
-       Editar Permissões
+       Editar Usuário
       </DialogTitle>
 
       <DialogDescription>
-       Ajuste os módulos e compartilhamentos de{' '}
-       {editingUser?.email}.
+       Atualize a identificação, os módulos e os compartilhamentos de {editingUser?.email}.
       </DialogDescription>
      </DialogHeader>
 
-     <form
-      onSubmit={handleEditSubmit}
-      className="flex min-h-0 flex-1 flex-col"
-     >
+     <form onSubmit={handleEditSubmit} className="flex min-h-0 flex-1 flex-col">
       <div className="flex-1 space-y-4 overflow-y-auto py-2 pr-1">
 
        <div className="space-y-2">
-        <Label>E-mail</Label>
+        <Label htmlFor="edit-nome">Nome completo</Label>
+        <Input
+         id="edit-nome"
+         value={editFormData.nome}
+         onChange={e=>setEditFormData(prev=>({...prev,nome:e.target.value}))}
+         placeholder="Digite o nome completo"
+         required
+         disabled={saving}
+         className="bg-input"
+        />
+        <p className="text-xs text-muted-foreground">
+         Esse nome será utilizado para identificar o usuário nos registros do sistema.
+        </p>
+       </div>
 
+       <div className="space-y-2">
+        <Label>E-mail</Label>
         <Input
          value={editingUser?.email||''}
          disabled
@@ -689,30 +633,16 @@ const GerenciarUsuarios=()=>{
 
        <div className="space-y-3 border-t border-border pt-4">
         <div>
-         <h3 className="font-semibold">
-          Módulos & Compartilhamento
-         </h3>
-
+         <h3 className="font-semibold">Módulos & Compartilhamento</h3>
          <p className="text-sm text-muted-foreground">
           Defina os acessos e o compartilhamento de dados.
          </p>
         </div>
 
         {AVAILABLE_MODULES.map(module=>{
-         const allowed=hasModule(
-          editFormData.modules,
-          module.id
-         );
-
-         const shared=
-          editFormData.sharingPreferences[module.id]!==false;
-
-         const selectedSubs=allowed
-          ?getSelectedSubmodules(
-           editFormData.modules,
-           module.id
-          )
-          :[];
+         const allowed=hasModule(editFormData.modules,module.id);
+         const shared=editFormData.sharingPreferences[module.id]!==false;
+         const selectedSubs=allowed?getSelectedSubmodules(editFormData.modules,module.id):[];
 
          return(
           <div
@@ -729,13 +659,11 @@ const GerenciarUsuarios=()=>{
               id={`edit-${module.id}`}
               checked={allowed}
               onCheckedChange={()=>handleModuleToggle(module)}
+              disabled={saving}
              />
 
              <div>
-              <Label
-               htmlFor={`edit-${module.id}`}
-               className="cursor-pointer font-medium"
-              >
+              <Label htmlFor={`edit-${module.id}`} className="cursor-pointer font-medium">
                {module.label}
               </Label>
 
@@ -754,10 +682,8 @@ const GerenciarUsuarios=()=>{
                variant="ghost"
                size="sm"
                className="h-7 px-2 text-xs"
-               onClick={()=>setSubModalConfig({
-                isOpen:true,
-                module
-               })}
+               onClick={()=>setSubModalConfig({isOpen:true,module})}
+               disabled={saving}
               >
                Alterar
                <ChevronRight className="ml-1 h-3 w-3"/>
@@ -766,11 +692,7 @@ const GerenciarUsuarios=()=>{
 
              <Badge
               variant="outline"
-              className={
-               allowed
-                ?'border-blue-500/30 bg-blue-500/10 text-blue-400'
-                :'border-red-500/30 bg-red-500/10 text-red-400'
-              }
+              className={allowed?'border-blue-500/30 bg-blue-500/10 text-blue-400':'border-red-500/30 bg-red-500/10 text-red-400'}
              >
               {allowed?'LIBERADO':'RESTRITO'}
              </Badge>
@@ -785,27 +707,15 @@ const GerenciarUsuarios=()=>{
              </div>
 
              <div className="flex items-center gap-2">
-              <span className={`text-[10px] font-bold ${
-               shared?'text-muted-foreground':'text-red-400'
-              }`}>
-               NÃO
-              </span>
+              <span className={`text-[10px] font-bold ${shared?'text-muted-foreground':'text-red-400'}`}>NÃO</span>
 
               <Switch
                checked={shared}
-               onCheckedChange={value=>
-                handleSharingToggle(
-                 module.id,
-                 value
-                )
-               }
+               onCheckedChange={value=>handleSharingToggle(module.id,value)}
+               disabled={saving}
               />
 
-              <span className={`text-[10px] font-bold ${
-               shared?'text-emerald-400':'text-muted-foreground'
-              }`}>
-               SIM
-              </span>
+              <span className={`text-[10px] font-bold ${shared?'text-emerald-400':'text-muted-foreground'}`}>SIM</span>
              </div>
             </div>
            )}
@@ -817,23 +727,15 @@ const GerenciarUsuarios=()=>{
 
       <DialogFooter className="mt-3 border-t border-border/50 pt-4">
        <DialogClose asChild>
-        <Button
-         type="button"
-         variant="outline"
-         disabled={saving}
-        >
-         Cancelar
-        </Button>
+        <Button type="button" variant="outline" disabled={saving}>Cancelar</Button>
        </DialogClose>
 
        <Button
         type="submit"
-        disabled={saving}
+        disabled={saving||!editFormData.nome.trim()}
         className="bg-[hsl(var(--neon-pessoal))] text-slate-950 hover:opacity-90"
        >
-        {saving&&(
-         <Loader2 className="mr-2 h-4 w-4 animate-spin"/>
-        )}
+        {saving&&<Loader2 className="mr-2 h-4 w-4 animate-spin"/>}
         Salvar Alterações
        </Button>
       </DialogFooter>
@@ -844,23 +746,11 @@ const GerenciarUsuarios=()=>{
    {subModalConfig.module&&(
     <SubModuleSelectionModal
      isOpen={subModalConfig.isOpen}
-     onClose={()=>setSubModalConfig({
-      isOpen:false,
-      module:null
-     })}
+     onClose={()=>setSubModalConfig({isOpen:false,module:null})}
      moduleName={subModalConfig.module.label}
-     availableSubModules={
-      subModalConfig.module.submodules||[]
-     }
-     initialSelected={getSelectedSubmodules(
-      editFormData.modules,
-      subModalConfig.module.id
-     )}
-     initialRealtime={
-      editFormData.sharingPreferences[
-       `${subModalConfig.module.id}_realtime`
-      ]||false
-     }
+     availableSubModules={subModalConfig.module.submodules||[]}
+     initialSelected={getSelectedSubmodules(editFormData.modules,subModalConfig.module.id)}
+     initialRealtime={editFormData.sharingPreferences[`${subModalConfig.module.id}_realtime`]||false}
      onConfirm={handleSubModuleConfirm}
     />
    )}
@@ -869,10 +759,7 @@ const GerenciarUsuarios=()=>{
     open={forceDeleteData.isOpen}
     onOpenChange={open=>{
      if(!isForceDeleting){
-      setForceDeleteData(prev=>({
-       ...prev,
-       isOpen:open
-      }));
+      setForceDeleteData(prev=>({...prev,isOpen:open}));
      }
     }}
    >
@@ -885,40 +772,25 @@ const GerenciarUsuarios=()=>{
 
       <AlertDialogDescription className="space-y-4 pt-2">
        <p>
-        O usuário{' '}
-        <strong>{forceDeleteData.user?.email}</strong>{' '}
-        possui dados relacionados nas seguintes tabelas:
+        O usuário <strong>{forceDeleteData.user?.nome||forceDeleteData.user?.email}</strong> possui dados relacionados nas seguintes tabelas:
        </p>
 
        <div className="max-h-32 overflow-y-auto rounded-lg border border-border bg-muted/20 p-3">
         <ul className="space-y-1 text-xs text-muted-foreground">
-         {forceDeleteData.tables.map(table=>(
-          <li key={table}>
-           • {table}
-          </li>
-         ))}
+         {forceDeleteData.tables.map(table=><li key={table}>• {table}</li>)}
         </ul>
        </div>
 
        <p className="font-medium text-red-400">
-        Deseja remover todos os dados vinculados antes de
-        excluir o usuário? Esta ação é irreversível.
+        Deseja remover todos os dados vinculados antes de excluir o usuário? Esta ação é irreversível.
        </p>
       </AlertDialogDescription>
      </AlertDialogHeader>
 
      <AlertDialogFooter>
-      <AlertDialogCancel
-       disabled={isForceDeleting}
-      >
-       Cancelar
-      </AlertDialogCancel>
+      <AlertDialogCancel disabled={isForceDeleting}>Cancelar</AlertDialogCancel>
 
-      <Button
-       onClick={executeForceDelete}
-       disabled={isForceDeleting}
-       variant="destructive"
-      >
+      <Button onClick={executeForceDelete} disabled={isForceDeleting} variant="destructive">
        {isForceDeleting?(
         <>
          <Loader2 className="mr-2 h-4 w-4 animate-spin"/>
