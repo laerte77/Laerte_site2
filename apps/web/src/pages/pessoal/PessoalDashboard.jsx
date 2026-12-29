@@ -36,97 +36,63 @@ import RelatorioLeitura from'@/components/pessoal/relatorios/RelatorioLeitura';
 import GerenciarUsuarios from'@/components/pessoal/admin/GerenciarUsuarios';
 import CriarNovoUsuario from'@/components/pessoal/admin/CriarNovoUsuario';
 import{useAuth}from'@/contexts/SupabaseAuthContext';
-import{useModuleAccessGuard}from'@/hooks/useModuleAccessGuard';
 import{DeviceContext}from'@/App';
 import{cn}from'@/lib/utils';
 
 const PessoalDashboard=()=>{
  const navigate=useNavigate(),location=useLocation(),{toast}=useToast();
- const{session,loading,isAdmin,canAccessModule}=useAuth();
+ const{session,loading,isAdmin}=useAuth();
  const{isMobile}=useContext(DeviceContext);
  const[isSidebarOpen,setSidebarOpen]=useState(!isMobile);
 
- useModuleAccessGuard('pessoal');
-
  useEffect(()=>{
-  if(loading)return;
-  if(!session){
+  if(!loading&&!session){
    toast({title:'Acesso Negado',description:'Por favor, faça login.',variant:'destructive'});
    navigate('/login');
-  }else if(!canAccessModule('pessoal')){
-   toast({title:'Acesso Restrito',description:'Você não tem permissão para o módulo Pessoal.',variant:'destructive'});
-   navigate('/modules');
   }
- },[session,loading,navigate,toast,canAccessModule]);
+ },[session,loading,navigate,toast]);
 
  useEffect(()=>setSidebarOpen(!isMobile),[isMobile]);
  useEffect(()=>{if(isMobile)setSidebarOpen(false)},[location.pathname,isMobile]);
 
- if(loading||!session){
-  return(
-   <div className="flex h-screen flex-col items-center justify-center text-foreground">
-    <Loader2 className="mb-4 h-10 w-10 animate-spin text-[hsl(var(--neon-pessoal))]"/>
-    <p>Carregando Módulo...</p>
-   </div>
-  );
- }
+ if(loading||!session)return(
+  <div className="flex h-screen flex-col items-center justify-center text-foreground">
+   <Loader2 className="mb-4 h-10 w-10 animate-spin text-[hsl(var(--neon-pessoal))]"/>
+   <p>Carregando Módulo...</p>
+  </div>
+ );
 
  const AdminRoute=({children})=>
   isAdmin?children:<Navigate to="/pessoal/dashboard" replace/>;
 
  return(
-  <div
-   className="flex min-h-screen w-full bg-gradient-professional"
-   style={{'--primary':'var(--neon-pessoal)','--ring':'var(--neon-pessoal)'}}
-  >
-   <Sidebar
-    isOpen={isSidebarOpen}
-    setOpen={setSidebarOpen}
-    isMobile={isMobile}
-   />
-
-   <div
-    className={cn(
-     'flex flex-1 flex-col transition-[margin] duration-300',
-     !isMobile&&(isSidebarOpen?'ml-60':'ml-20')
-    )}
-   >
-    <Header
-     toggleSidebar={()=>setSidebarOpen(v=>!v)}
-     isSidebarOpen={isSidebarOpen}
-    />
-
+  <div className="flex min-h-screen w-full bg-gradient-professional" style={{'--primary':'var(--neon-pessoal)','--ring':'var(--neon-pessoal)'}}>
+   <Sidebar isOpen={isSidebarOpen} setOpen={setSidebarOpen} isMobile={isMobile}/>
+   <div className={cn('flex flex-1 flex-col transition-[margin] duration-300',!isMobile&&(isSidebarOpen?'ml-60':'ml-20'))}>
+    <Header toggleSidebar={()=>setSidebarOpen(v=>!v)} isSidebarOpen={isSidebarOpen}/>
     <main className="relative flex-1 overflow-y-auto bg-transparent p-2 md:p-4 lg:p-5 [&_.neon-card]:neon-border-blue [&_.neon-card]:neon-hover-blue">
      <Routes>
-
       <Route path="/" element={<PessoalDashboardHome/>}/>
       <Route path="alertas" element={<AlertasInteligentes/>}/>
-
       <Route path="planejamento" element={<PlanejamentoFinanceiro/>}/>
       <Route path="planejamento/metas" element={<Metas/>}/>
-
       <Route path="cadastros/tipos-receita" element={<TiposReceita/>}/>
       <Route path="cadastros/tipos-despesa" element={<TiposDespesa/>}/>
       <Route path="cadastros/livros" element={<Livros/>}/>
       <Route path="cadastros/cartoes-credito" element={<CartoesCredito/>}/>
       <Route path="cadastros/cartao-usuarios" element={<CartaoUsuarios/>}/>
-
       <Route path="lancamentos/receitas" element={<Receitas/>}/>
       <Route path="lancamentos/despesas" element={<Despesas/>}/>
       <Route path="lancamentos/despesa-prevista" element={<DespesaPrevista/>}/>
       <Route path="lancamentos/cartao-lancamentos" element={<CartaoLancamentos/>}/>
       <Route path="lancamentos/devedores" element={<LancamentoDevedores/>}/>
       <Route path="lancamentos/dizimos-e-ofertas" element={<LancamentoDizimosOfertas/>}/>
-
       <Route path="leitura" element={<Leitura/>}/>
-
       <Route path="investimentos/aportes" element={<Aportes/>}/>
       <Route path="investimentos/rendimentos" element={<Rendimentos/>}/>
-
       <Route path="consultas/contas-mes" element={<ContasMes/>}/>
       <Route path="consultas/faturas" element={<Faturas/>}/>
       <Route path="consultas/dividas-previstas-mes-a-mes" element={<ConsultaDividasPrevisadasMesAMes/>}/>
-
       <Route path="relatorios/receitas" element={<RelatorioReceitas/>}/>
       <Route path="relatorios/despesas" element={<RelatorioDespesas/>}/>
       <Route path="relatorios/despesas-previstas" element={<RelatorioDespesasPrevistas/>}/>
@@ -134,33 +100,22 @@ const PessoalDashboard=()=>{
       <Route path="relatorios/cartoes-pessoas" element={<RelatorioCartaoPessoas/>}/>
       <Route path="relatorios/devedores" element={<RelatorioDevedores/>}/>
       <Route path="relatorios/leitura" element={<RelatorioLeitura/>}/>
-
       <Route path="admin/gerenciar-usuarios" element={<AdminRoute><GerenciarUsuarios/></AdminRoute>}/>
       <Route path="admin/criar-usuario" element={<AdminRoute><CriarNovoUsuario/></AdminRoute>}/>
-
       <Route path="contas-mes" element={<Navigate to="/pessoal/dashboard/consultas/contas-mes" replace/>}/>
       <Route path="lancamentos/faturas" element={<Navigate to="/pessoal/dashboard/consultas/faturas" replace/>}/>
       <Route path="lancamentos/dividas-previstas-mes-a-mes" element={<Navigate to="/pessoal/dashboard/consultas/dividas-previstas-mes-a-mes" replace/>}/>
       <Route path="lancamentos/metas" element={<Navigate to="/pessoal/dashboard/planejamento/metas" replace/>}/>
       <Route path="lancamentos/leitura" element={<Navigate to="/pessoal/dashboard/leitura" replace/>}/>
-
       <Route path="*" element={<Navigate to="/pessoal/dashboard" replace/>}/>
-
      </Routes>
     </main>
    </div>
-
-   {isMobile&&isSidebarOpen&&(
-    <div
-     onClick={()=>setSidebarOpen(false)}
-     className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
-     aria-hidden="true"
-    />
-   )}
-
+   {isMobile&&isSidebarOpen&&<div onClick={()=>setSidebarOpen(false)} className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm" aria-hidden="true"/>}
    <Toaster/>
   </div>
  );
 };
 
 export default PessoalDashboard;
+
