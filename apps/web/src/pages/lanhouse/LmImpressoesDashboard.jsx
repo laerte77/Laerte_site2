@@ -35,6 +35,7 @@ import Estoques from'@/components/lanhouse/estoques/Estoques';
 import ControleEstoque from'@/components/lanhouse/estoques/ControleEstoque';
 import{DeviceContext}from'@/App';
 import{cn}from'@/lib/utils';
+import{useAuth}from'@/contexts/SupabaseAuthContext';
 
 export default function LmImpressoesDashboard(){
  const navigate=useNavigate(),location=useLocation(),{toast}=useToast();
