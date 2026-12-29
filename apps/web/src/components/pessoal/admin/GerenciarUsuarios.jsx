@@ -1,18 +1,23 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, UserPlus, RefreshCw, Search, Trash, Loader2, AlertTriangle } from 'lucide-react';
+import { Users, UserPlus, RefreshCw, Search, UserMinus, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/customSupabaseClient';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
-import { deleteUser } from '@/lib/adminUtils';
 import { useToast } from '@/components/ui/use-toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel,
-  AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
-  AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger
 } from '@/components/ui/alert-dialog';
 
 const GerenciarUsuarios = () => {
@@ -23,16 +28,10 @@ const GerenciarUsuarios = () => {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [deletingId, setDeletingId] = useState(null);
-  const [forceData, setForceData] = useState({
-    open: false,
-    user: null,
-    tables: []
-  });
-  const [forceLoading, setForceLoading] = useState(false);
+  const [removingId, setRemovingId] = useState(null);
 
   const fetchUsers = useCallback(async () => {
-    if (!activeOrganization?.id || !user?.id) {
+    if (!activeOrganization?.id) {
       setUsers([]);
       setLoading(false);
       return;
@@ -83,7 +82,7 @@ const GerenciarUsuarios = () => {
     } finally {
       setLoading(false);
     }
-  }, [activeOrganization?.id, user?.id, toast]);
+  }, [activeOrganization?.id, toast]);
 
   useEffect(() => {
     if (!organizationLoading) fetchUsers();
@@ -91,69 +90,45 @@ const GerenciarUsuarios = () => {
 
   const filteredUsers = useMemo(() => {
     const term = search.trim().toLowerCase();
+
     if (!term) return users;
 
     return users.filter(item =>
-      `${item.nome} ${item.email} ${item.papel}`.toLowerCase().includes(term)
+      `${item.nome} ${item.email} ${item.papel}`
+        .toLowerCase()
+        .includes(term)
     );
   }, [users, search]);
 
-  const handleDelete = async target => {
-    setDeletingId(target.id);
+  const handleRemove = async target => {
+    if (!activeOrganization?.id || !target?.vinculo_id) return;
+
+    setRemovingId(target.id);
 
     try {
-      const result = await deleteUser(target.id, false);
+      const { error } = await supabase
+        .from('organizacao_usuarios')
+        .delete()
+        .eq('id', target.vinculo_id)
+        .eq('organizacao_id', activeOrganization.id);
 
-      if (result.status === 409) {
-        setForceData({
-          open: true,
-          user: target,
-          tables: result.tables || []
-        });
-      } else if (result.success) {
-        toast({
-          title: 'Usuário excluído',
-          description: 'O usuário foi removido com sucesso.',
-          className: 'bg-green-500 text-white border-none'
-        });
-        await fetchUsers();
-      }
+      if (error) throw error;
+
+      toast({
+        title: 'Acesso removido',
+        description: 'O usuário foi desvinculado desta organização.',
+        className: 'bg-green-500 text-white border-none'
+      });
+
+      await fetchUsers();
     } catch (error) {
       toast({
-        title: 'Erro ao excluir usuário',
+        title: 'Erro ao remover acesso',
         description: error.message,
         variant: 'destructive'
       });
     } finally {
-      setDeletingId(null);
-    }
-  };
-
-  const executeForceDelete = async () => {
-    if (!forceData.user) return;
-
-    setForceLoading(true);
-
-    try {
-      const result = await deleteUser(forceData.user.id, true);
-
-      if (result.success) {
-        setForceData({ open: false, user: null, tables: [] });
-        toast({
-          title: 'Usuário excluído',
-          description: 'Usuário e dados vinculados foram removidos.',
-          className: 'bg-green-500 text-white border-none'
-        });
-        await fetchUsers();
-      }
-    } catch (error) {
-      toast({
-        title: 'Erro ao excluir dados',
-        description: error.message,
-        variant: 'destructive'
-      });
-    } finally {
-      setForceLoading(false);
+      setRemovingId(null);
     }
   };
 
@@ -164,6 +139,7 @@ const GerenciarUsuarios = () => {
           <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[hsl(var(--neon-pessoal)/.20)] bg-[hsl(var(--neon-pessoal)/.08)]">
             <Users className="h-5 w-5 text-[hsl(var(--neon-pessoal))]" />
           </div>
+
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[.2em] text-[hsl(var(--neon-pessoal))]">
               Administração
@@ -180,6 +156,7 @@ const GerenciarUsuarios = () => {
             <RefreshCw className="mr-2 h-4 w-4" />
             Atualizar
           </Button>
+
           <Button
             onClick={() => navigate('/pessoal/dashboard/admin/criar-usuario')}
             className="bg-[hsl(var(--neon-pessoal))] text-slate-950 hover:opacity-90"
@@ -270,47 +247,62 @@ const GerenciarUsuarios = () => {
                     </td>
                   </tr>
                 ) : filteredUsers.map(item => (
-                  <tr key={item.id} className="border-b border-border last:border-0 hover:bg-muted/20">
+                  <tr
+                    key={item.vinculo_id}
+                    className="border-b border-border last:border-0 hover:bg-muted/20"
+                  >
                     <td className="p-4 font-medium">
                       {item.nome || 'Nome não informado'}
                     </td>
-                    <td className="p-4">{item.email || 'E-mail não informado'}</td>
+
+                    <td className="p-4">
+                      {item.email || 'E-mail não informado'}
+                    </td>
+
                     <td className="p-4">
                       <Badge variant="outline" className="capitalize">
                         {item.papel || 'usuario'}
                       </Badge>
                     </td>
+
                     <td className="p-4 text-right">
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
                           <Button
                             variant="ghost"
                             size="icon"
-                            disabled={deletingId === item.id || item.id === user?.id}
+                            disabled={removingId === item.id || item.id === user?.id}
                             className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
-                            title={item.id === user?.id ? 'Não é possível excluir sua própria conta por aqui' : 'Excluir usuário'}
+                            title="Remover acesso desta organização"
                           >
-                            {deletingId === item.id
-                              ? <Loader2 className="h-4 w-4 animate-spin" />
-                              : <Trash className="h-4 w-4" />}
+                            {removingId === item.id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <UserMinus className="h-4 w-4" />
+                            )}
                           </Button>
                         </AlertDialogTrigger>
+
                         <AlertDialogContent className="dark-pessoal border-border bg-card">
                           <AlertDialogHeader>
                             <AlertDialogTitle className="text-red-400">
-                              Excluir usuário
+                              Remover acesso à organização?
                             </AlertDialogTitle>
+
                             <AlertDialogDescription>
-                              Deseja excluir {item.nome || item.email}? O sistema verificará se existem dados vinculados.
+                              O usuário {item.nome || item.email} perderá o acesso à organização
+                              {` ${activeOrganization.nome}`}. A conta global e os dados dele
+                              em outras organizações serão preservados.
                             </AlertDialogDescription>
                           </AlertDialogHeader>
+
                           <AlertDialogFooter>
                             <AlertDialogCancel>Cancelar</AlertDialogCancel>
                             <AlertDialogAction
-                              onClick={() => handleDelete(item)}
+                              onClick={() => handleRemove(item)}
                               className="bg-red-600 text-white hover:bg-red-700"
                             >
-                              Continuar
+                              Remover acesso
                             </AlertDialogAction>
                           </AlertDialogFooter>
                         </AlertDialogContent>
@@ -323,43 +315,6 @@ const GerenciarUsuarios = () => {
           </div>
         </CardContent>
       </Card>
-
-      <AlertDialog
-        open={forceData.open}
-        onOpenChange={open => {
-          if (!forceLoading) setForceData(prev => ({ ...prev, open }));
-        }}
-      >
-        <AlertDialogContent className="dark-pessoal border-red-500/40 bg-card">
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2 text-red-400">
-              <AlertTriangle className="h-5 w-5" />
-              Dados relacionados encontrados
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <span className="block">
-                O usuário {forceData.user?.nome || forceData.user?.email} possui dados vinculados:
-              </span>
-              <span className="mt-3 block max-h-32 overflow-y-auto rounded-lg border border-border p-3 text-xs">
-                {forceData.tables.join(', ')}
-              </span>
-              <span className="mt-3 block font-medium text-red-400">
-                A remoção desses dados é irreversível.
-              </span>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={forceLoading}>Cancelar</AlertDialogCancel>
-            <Button
-              variant="destructive"
-              onClick={executeForceDelete}
-              disabled={forceLoading}
-            >
-              {forceLoading ? 'Processando...' : 'Remover tudo e excluir'}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 };
