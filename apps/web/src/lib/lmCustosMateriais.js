@@ -1,10 +1,18 @@
-const arredondarUnitario = v => Number((Number(v) || 0).toFixed(6));
+const arredondarUnitario = v =>
+  Number((Number(v) || 0).toFixed(6));
 
-const consultaCompra = async ({ supabase, userId, dataReferencia, filtro }) => {
+const consultaCompra = async ({
+  supabase,
+  userId,
+  organizationId,
+  dataReferencia,
+  filtro
+}) => {
   let q = supabase
     .from('lm_lanc_despesas')
     .select('valor,quantidade,data,created_at,insumo_id,tipo_folha')
     .eq('user_id', userId)
+    .eq('organizacao_id', organizationId)
     .eq('tipo_lancamento', 'Estoque')
     .not('quantidade', 'is', null)
     .gt('quantidade', 0)
@@ -22,6 +30,7 @@ const consultaCompra = async ({ supabase, userId, dataReferencia, filtro }) => {
     .limit(1);
 
   if (error) throw error;
+
   return data?.[0] || null;
 };
 
@@ -29,7 +38,9 @@ const compararCompras = (a, b) => {
   const dataA = String(a.data || '').slice(0, 10);
   const dataB = String(b.data || '').slice(0, 10);
 
-  if (dataA !== dataB) return dataB.localeCompare(dataA);
+  if (dataA !== dataB) {
+    return dataB.localeCompare(dataA);
+  }
 
   return String(b.created_at || '').localeCompare(
     String(a.created_at || '')
@@ -39,6 +50,7 @@ const compararCompras = (a, b) => {
 export async function resolverCustoUnitarioMaterial({
   supabase,
   userId,
+  organizationId,
   tipoFolha,
   dataReferencia,
   tipoCadastro
@@ -52,7 +64,10 @@ export async function resolverCustoUnitarioMaterial({
     dataCompra: null
   };
 
-  if (!userId || !tipoFolha) return pendente;
+  // Sem organização ativa, não consulta dados de outra empresa.
+  if (!userId || !organizationId || !tipoFolha) {
+    return pendente;
+  }
 
   let cadastro = tipoCadastro;
 
@@ -61,10 +76,12 @@ export async function resolverCustoUnitarioMaterial({
       .from('lm_tipos_folha')
       .select('tipo_folha,preco,is_special,insumo_id')
       .eq('user_id', userId)
+      .eq('organizacao_id', organizationId)
       .eq('tipo_folha', tipoFolha)
       .maybeSingle();
 
     if (error) throw error;
+
     cadastro = data;
   }
 
@@ -87,12 +104,15 @@ export async function resolverCustoUnitarioMaterial({
       consultaCompra({
         supabase,
         userId,
+        organizationId,
         dataReferencia,
         filtro: q => q.eq('insumo_id', cadastro.insumo_id)
       }),
+
       consultaCompra({
         supabase,
         userId,
+        organizationId,
         dataReferencia,
         filtro: q => q
           .eq('tipo_folha', tipoFolha)
@@ -105,15 +125,19 @@ export async function resolverCustoUnitarioMaterial({
     const compra = await consultaCompra({
       supabase,
       userId,
+      organizationId,
       dataReferencia,
       filtro: q => q.eq('tipo_folha', tipoFolha)
     });
 
-    if (compra) compras.push(compra);
+    if (compra) {
+      compras.push(compra);
+    }
   }
 
   // Entre as fontes compatíveis, seleciona a compra válida mais recente.
   compras.sort(compararCompras);
+
   const compra = compras[0] || null;
 
   if (compra) {
@@ -121,7 +145,11 @@ export async function resolverCustoUnitarioMaterial({
     const valor = Number(compra.valor);
     const unitario = arredondarUnitario(valor / quantidade);
 
-    if (Number.isFinite(unitario) && unitario > 0 && quantidade > 0) {
+    if (
+      Number.isFinite(unitario) &&
+      unitario > 0 &&
+      quantidade > 0
+    ) {
       return {
         ok: true,
         unitario,
@@ -148,4 +176,3 @@ export async function resolverCustoUnitarioMaterial({
 
   return pendente;
 }
-
