@@ -13,6 +13,7 @@ import{Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription,DialogFoo
 import{AlertDialog,AlertDialogAction,AlertDialogCancel,AlertDialogContent,AlertDialogDescription,AlertDialogFooter,AlertDialogHeader,AlertDialogTitle,AlertDialogTrigger}from'@/components/ui/alert-dialog';
 import{supabase}from'@/lib/customSupabaseClient';
 import{useAuth}from'@/contexts/SupabaseAuthContext';
+import{getAccessibleDataQuery}from'@/lib/dataAccessUtils';
 import{useToast}from'@/components/ui/use-toast';
 import*as XLSX from'xlsx';
 
@@ -22,7 +23,8 @@ const BRL=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',minimum
 const tipos=['DÍZIMO','OFERTA','VOTO'];
 
 export default function LancamentoDizimosOfertas(){
- const{toast}=useToast(),{user}=useAuth(),mounted=useRef(true);
+ const{toast}=useToast(),{user,isAdmin,activeOrganization,organizationLoading}=useAuth(),mounted=useRef(true);
+ const organizationId=activeOrganization?.id||null;
  const[lancamentos,setLancamentos]=useState([]),[loading,setLoading]=useState(true);
  const[search,setSearch]=useState(''),[month,setMonth]=useState(String(new Date().getMonth())),[year,setYear]=useState(String(new Date().getFullYear()));
  const[dialogOpen,setDialogOpen]=useState(false),[exportOpen,setExportOpen]=useState(false),[current,setCurrent]=useState(null);
@@ -31,10 +33,10 @@ export default function LancamentoDizimosOfertas(){
  const[form,setForm]=useState(initial);
 
  const fetchData=useCallback(async()=>{
-  if(!user)return;
+  if(!user?.id||organizationLoading||!organizationId){if(mounted.current)setLoading(false);return}
   setLoading(true);
   try{
-   const{data,error}=await supabase.from('lm_dizimos_ofertas').select('*').eq('user_id',user.id).order('data',{ascending:false});
+   const{data,error}=await getAccessibleDataQuery(user.id,isAdmin,'lm_dizimos_ofertas','*',organizationId).order('data',{ascending:false});
    if(error)throw error;
    if(mounted.current)setLancamentos(data||[]);
   }catch(e){
@@ -42,15 +44,15 @@ export default function LancamentoDizimosOfertas(){
   }finally{
    if(mounted.current)setLoading(false);
   }
- },[user,toast]);
+ },[user?.id,isAdmin,organizationId,organizationLoading,toast]);
 
  useEffect(()=>{
   mounted.current=true;
   fetchData();
-  if(!user)return;
-  const ch=supabase.channel('lm_dizimos_ofertas_changes').on('postgres_changes',{event:'*',schema:'public',table:'lm_dizimos_ofertas'},fetchData).subscribe();
+  if(!user?.id||!organizationId||organizationLoading)return;
+  const ch=supabase.channel('lm_dizimos_ofertas_'+organizationId).on('postgres_changes',{event:'*',schema:'public',table:'lm_dizimos_ofertas',filter:'organizacao_id=eq.'+organizationId},fetchData).subscribe();
   return()=>{mounted.current=false;supabase.removeChannel(ch)};
- },[user,fetchData]);
+ },[user?.id,organizationId,organizationLoading,fetchData]);
 
  const years=useMemo(()=>[...new Set([...lancamentos.map(x=>new Date(x.data).getFullYear()),new Date().getFullYear()])].sort((a,b)=>b-a),[lancamentos]);
 
@@ -81,14 +83,15 @@ export default function LancamentoDizimosOfertas(){
 
  const save=async e=>{
   e.preventDefault();
-  if(!form.data||!form.valor||!form.tipo_movimento){
+  if(!form.data||!Number.isFinite(Number(form.valor))||Number(form.valor)<=0||!form.tipo_movimento){
    toast({title:'Atenção',description:'Preencha todos os campos.',variant:'destructive'});
    return;
   }
   try{
-   const payload={data:form.data,valor:Number(form.valor),tipo_movimento:form.tipo_movimento,user_id:user.id};
+   if(!organizationId||organizationLoading){toast({title:'Organização não disponível',description:'Aguarde a seleção da organização.',variant:'destructive'});return}
+   const payload={data:form.data,valor:Number(form.valor),tipo_movimento:form.tipo_movimento,user_id:user.id,organizacao_id:organizationId};
    const q=current
-    ?supabase.from('lm_dizimos_ofertas').update(payload).eq('id',current.id).eq('user_id',user.id)
+    ?supabase.from('lm_dizimos_ofertas').update(payload).eq('id',current.id).eq('user_id',user.id).eq('organizacao_id',organizationId)
     :supabase.from('lm_dizimos_ofertas').insert(payload);
    const{error}=await q;
    if(error)throw error;
@@ -101,8 +104,9 @@ export default function LancamentoDizimosOfertas(){
  };
 
  const remove=async id=>{
+  if(!organizationId||organizationLoading)return;
   try{
-   const{error}=await supabase.from('lm_dizimos_ofertas').delete().eq('id',id).eq('user_id',user.id);
+   const{error}=await supabase.from('lm_dizimos_ofertas').delete().eq('id',id).eq('user_id',user.id).eq('organizacao_id',organizationId);
    if(error)throw error;
    toast({title:'Removido',description:'Lançamento excluído com sucesso.'});
    fetchData();
