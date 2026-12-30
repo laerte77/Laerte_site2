@@ -1,151 +1,239 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/customSupabaseClient';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
+import { getAccessibleDataQuery } from '@/lib/dataAccessUtils';
 
-/**
- * Custom hook for caching services, clients, and folha types data
- * Implements local caching with useMemo to avoid unnecessary refetches
- * @returns {Object} Cached data and refresh functions
- */
 export const useServiceCache = () => {
-  const { user } = useAuth();
-  
+  const {
+    user,
+    isAdmin,
+    activeOrganization,
+    organizationLoading
+  } = useAuth();
+
+  const organizationId = activeOrganization?.id || null;
+
   const [servicos, setServicos] = useState([]);
   const [clientes, setClientes] = useState([]);
   const [tiposFolha, setTiposFolha] = useState([]);
-  
+
   const [loadingServicos, setLoadingServicos] = useState(true);
   const [loadingClientes, setLoadingClientes] = useState(true);
   const [loadingTiposFolha, setLoadingTiposFolha] = useState(true);
-  
+
   const [errorServicos, setErrorServicos] = useState(null);
   const [errorClientes, setErrorClientes] = useState(null);
   const [errorTiposFolha, setErrorTiposFolha] = useState(null);
 
-  // Fetch services with specific columns only
+  const servicosRequest = useRef(0);
+  const clientesRequest = useRef(0);
+  const tiposRequest = useRef(0);
+
   const fetchServicos = useCallback(async () => {
-    if (!user) return;
-    
+    const requestId = ++servicosRequest.current;
+
+    if (organizationLoading) return;
+
+    if (!user?.id || !organizationId) {
+      setServicos([]);
+      setLoadingServicos(false);
+      setErrorServicos(null);
+      return;
+    }
+
     setLoadingServicos(true);
     setErrorServicos(null);
-    
+
     try {
-      const { data, error } = await supabase
-        .from('lm_servicos')
-        .select('id, servico, valor, usa_folha')
-        .eq('user_id', user.id)
-        .order('servico', { ascending: true });
+      const { data, error } = await getAccessibleDataQuery(
+        user.id,
+        isAdmin,
+        'lm_servicos',
+        'id, servico, valor, usa_folha',
+        organizationId
+      ).order('servico', { ascending: true });
 
       if (error) throw error;
-      
+      if (requestId !== servicosRequest.current) return;
+
       setServicos(data || []);
     } catch (error) {
+      if (requestId !== servicosRequest.current) return;
+
       console.error('Error fetching services:', error);
+      setServicos([]);
       setErrorServicos(error.message);
     } finally {
-      setLoadingServicos(false);
+      if (requestId === servicosRequest.current) {
+        setLoadingServicos(false);
+      }
     }
-  }, [user]);
+  }, [user?.id, isAdmin, organizationId, organizationLoading]);
 
-  // Fetch clients with specific columns only
   const fetchClientes = useCallback(async () => {
-    if (!user) return;
-    
+    const requestId = ++clientesRequest.current;
+
+    if (organizationLoading) return;
+
+    if (!user?.id || !organizationId) {
+      setClientes([]);
+      setLoadingClientes(false);
+      setErrorClientes(null);
+      return;
+    }
+
     setLoadingClientes(true);
     setErrorClientes(null);
-    
+
     try {
-      const { data, error } = await supabase
-        .from('lm_clientes')
-        .select('id, nome')
-        .eq('user_id', user.id)
-        .order('nome', { ascending: true });
+      const { data, error } = await getAccessibleDataQuery(
+        user.id,
+        isAdmin,
+        'lm_clientes',
+        'id, nome',
+        organizationId
+      ).order('nome', { ascending: true });
 
       if (error) throw error;
-      
+      if (requestId !== clientesRequest.current) return;
+
       setClientes(data || []);
     } catch (error) {
+      if (requestId !== clientesRequest.current) return;
+
       console.error('Error fetching clients:', error);
+      setClientes([]);
       setErrorClientes(error.message);
     } finally {
-      setLoadingClientes(false);
+      if (requestId === clientesRequest.current) {
+        setLoadingClientes(false);
+      }
     }
-  }, [user]);
+  }, [user?.id, isAdmin, organizationId, organizationLoading]);
 
-  // Fetch folha types with specific columns only
   const fetchTiposFolha = useCallback(async () => {
-    if (!user) return;
-    
+    const requestId = ++tiposRequest.current;
+
+    if (organizationLoading) return;
+
+    if (!user?.id || !organizationId) {
+      setTiposFolha([]);
+      setLoadingTiposFolha(false);
+      setErrorTiposFolha(null);
+      return;
+    }
+
     setLoadingTiposFolha(true);
     setErrorTiposFolha(null);
-    
+
     try {
-      const { data, error } = await supabase
-        .from('lm_tipos_folha')
-        .select('id, tipo_folha')
-        .eq('user_id', user.id)
-        .order('tipo_folha', { ascending: true });
+      const { data, error } = await getAccessibleDataQuery(
+        user.id,
+        isAdmin,
+        'lm_tipos_folha',
+        'id, tipo_folha',
+        organizationId
+      ).order('tipo_folha', { ascending: true });
 
       if (error) throw error;
-      
+      if (requestId !== tiposRequest.current) return;
+
       setTiposFolha(data || []);
     } catch (error) {
+      if (requestId !== tiposRequest.current) return;
+
       console.error('Error fetching folha types:', error);
+      setTiposFolha([]);
       setErrorTiposFolha(error.message);
     } finally {
-      setLoadingTiposFolha(false);
+      if (requestId === tiposRequest.current) {
+        setLoadingTiposFolha(false);
+      }
     }
-  }, [user]);
+  }, [user?.id, isAdmin, organizationId, organizationLoading]);
 
-  // Initial fetch on mount
   useEffect(() => {
-    if (user) {
-      fetchServicos();
-      fetchClientes();
-      fetchTiposFolha();
-    }
-  }, [user, fetchServicos, fetchClientes, fetchTiposFolha]);
+    if (organizationLoading) return;
 
-  // Memoized cached data
+    if (!user?.id || !organizationId) {
+      servicosRequest.current++;
+      clientesRequest.current++;
+      tiposRequest.current++;
+
+      setServicos([]);
+      setClientes([]);
+      setTiposFolha([]);
+
+      setLoadingServicos(false);
+      setLoadingClientes(false);
+      setLoadingTiposFolha(false);
+
+      setErrorServicos(null);
+      setErrorClientes(null);
+      setErrorTiposFolha(null);
+
+      return;
+    }
+
+    fetchServicos();
+    fetchClientes();
+    fetchTiposFolha();
+  }, [
+    user?.id,
+    organizationId,
+    organizationLoading,
+    fetchServicos,
+    fetchClientes,
+    fetchTiposFolha
+  ]);
+
   const cachedServicos = useMemo(() => servicos, [servicos]);
   const cachedClientes = useMemo(() => clientes, [clientes]);
   const cachedTiposFolha = useMemo(() => tiposFolha, [tiposFolha]);
 
-  // Refresh all cache
   const refreshAll = useCallback(() => {
+    if (organizationLoading || !organizationId) return;
+
     fetchServicos();
     fetchClientes();
     fetchTiposFolha();
-  }, [fetchServicos, fetchClientes, fetchTiposFolha]);
+  }, [
+    organizationLoading,
+    organizationId,
+    fetchServicos,
+    fetchClientes,
+    fetchTiposFolha
+  ]);
 
-  // Combined loading state
-  const isLoading = loadingServicos || loadingClientes || loadingTiposFolha;
-  
-  // Combined error state
-  const hasError = errorServicos || errorClientes || errorTiposFolha;
+  const isLoading =
+    organizationLoading ||
+    loadingServicos ||
+    loadingClientes ||
+    loadingTiposFolha;
+
+  const hasError =
+    errorServicos ||
+    errorClientes ||
+    errorTiposFolha;
 
   return {
-    // Cached data
     servicos: cachedServicos,
     clientes: cachedClientes,
     tiposFolha: cachedTiposFolha,
-    
-    // Loading states
+
     loadingServicos,
     loadingClientes,
     loadingTiposFolha,
     isLoading,
-    
-    // Error states
+
     errorServicos,
     errorClientes,
     errorTiposFolha,
     hasError,
-    
-    // Refresh functions
+
     refreshServicos: fetchServicos,
     refreshClientes: fetchClientes,
     refreshTiposFolha: fetchTiposFolha,
-    refreshAll,
+    refreshAll
   };
 };
