@@ -16,6 +16,7 @@ import{AlertDialog,AlertDialogAction,AlertDialogCancel,AlertDialogContent,AlertD
 import{Alert,AlertDescription}from'@/components/ui/alert';
 import{useToast}from'@/hooks/use-toast';
 import ModalLancamentoPadrao from'@/components/ModalLancamentoPadrao';
+import NovoLancamentoAgrupado from'@/components/lanhouse/lancamentos/NovoLancamentoAgrupado';
 import FolhasTable from'@/components/lanhouse/FolhasTable';
 import{useServiceCache}from'@/hooks/useServiceCache';
 import{useOptimizedServiceData}from'@/hooks/useOptimizedServiceData';
@@ -49,24 +50,26 @@ export default function LancamentoServicos(){
  const[searchTerm,setSearchTerm]=useState('');
  const[selectedMonth,setSelectedMonth]=useState(String(now.month));
  const[selectedYear,setSelectedYear]=useState(String(now.year));
- const[addOpen,setAddOpen]=useState(false),[exportOpen,setExportOpen]=useState(false),[stockOpen,setStockOpen]=useState(false);
+ const[addOpen,setAddOpen]=useState(false),[groupOpen,setGroupOpen]=useState(false),[exportOpen,setExportOpen]=useState(false),[stockOpen,setStockOpen]=useState(false);
  const[editingId,setEditingId]=useState(null),[folhasConsumo,setFolhasConsumo]=useState([]),[originalFolhas,setOriginalFolhas]=useState([]),[saving,setSaving]=useState(false);
  const[exportFilters,setExportFilters]=useState({month:now.month,year:now.year});
  const{servicos:servicosOpcoes,clientes:clientesOpcoes,tiposFolha}=useServiceCache();
- const{data:servicosLancados,loading,refresh}=useOptimizedServiceData({month:selectedMonth,year:selectedYear});
+ const{data:servicosLancados,groupedData,loading,refresh}=useOptimizedServiceData({month:selectedMonth,year:selectedYear});
  const{stockData,isLoading:isStockLoading,lastUpdate}=useEstoqueCalculation();
  const initial={data:todaySP(),servico_id:'',cliente_id:'',valor:'',status_financeiro:'PAGO',forma_pagamento:''};
  const[formData,setFormData]=useState(initial);
  const folhasText=useCallback(v=>!Array.isArray(v)||!v.length?'-':v.filter(x=>!x.e_rascunho&&x.tipo_folha&&x.quantidade).map(x=>`${x.tipo_folha} - ${x.quantidade} un`).join(', ')||'-',[]);
- const filtered=useMemo(()=>!searchTerm.trim()?servicosLancados:servicosLancados.filter(i=>(i.lm_servicos?.servico||'').toLowerCase().includes(searchTerm.toLowerCase())||(i.lm_clientes?.nome||i.cliente||'').toLowerCase().includes(searchTerm.toLowerCase())),[searchTerm,servicosLancados]);
+ const individuais=useMemo(()=>servicosLancados.filter(x=>!x.lancamento_id),[servicosLancados]);
+ const rows=useMemo(()=>[...individuais,...groupedData.map(g=>({...g,__group:true,children:servicosLancados.filter(x=>x.lancamento_id===g.id)}))].sort((a,b)=>String(b.data).localeCompare(String(a.data))),[individuais,groupedData,servicosLancados]);
+ const filtered=useMemo(()=>!searchTerm.trim()?rows:rows.filter(i=>{const q=searchTerm.toLowerCase();return(i.__group?(i.children||[]).some(c=>(c.lm_servicos?.servico||'').toLowerCase().includes(q)):(i.lm_servicos?.servico||'').toLowerCase().includes(q))||(i.lm_clientes?.nome||i.cliente||'').toLowerCase().includes(q)}),[searchTerm,rows]);
  const[recebimentosState,setRecebimentosState]=useState({totals:{},loading:true,error:null});
 
  useEffect(()=>{
   let active=true;
   const carregar=async()=>{
    if(organizationLoading)return;
-   const ids=filtered.map(x=>x.id).filter(Boolean);
-   if(!user?.id||!organizationId||!ids.length){setRecebimentosState({totals:{},loading:false,error:null});return}
+   const ids=filtered.filter(x=>!x.__group).map(x=>x.id).filter(Boolean),groupIds=filtered.filter(x=>x.__group).map(x=>x.id).filter(Boolean);
+   if(!user?.id||!organizationId||(!ids.length&&!groupIds.length)){setRecebimentosState({totals:{},loading:false,error:null});return}
    setRecebimentosState({totals:{},loading:true,error:null});
    try{
     const totals={};
@@ -75,7 +78,17 @@ export default function LancamentoServicos(){
      while(true){
       const{data,error}=await getAccessibleDataQuery(user.id,isAdmin,'lm_recebimentos','id,lanc_servico_id,valor',organizationId).in('lanc_servico_id',batch).order('id',{ascending:true}).range(from,from+999);
       if(error)throw error;
-      (data||[]).forEach(r=>totals[r.lanc_servico_id]=(totals[r.lanc_servico_id]||0)+Number(r.valor||0));
+      (data||[]).forEach(r=>totals['s:'+r.lanc_servico_id]=(totals['s:'+r.lanc_servico_id]||0)+Number(r.valor||0));
+      if(!data||data.length<1000)break;
+      from+=1000;
+     }
+    }
+    for(let i=0;i<groupIds.length;i+=100){
+     const batch=groupIds.slice(i,i+100);let from=0;
+     while(true){
+      const{data,error}=await getAccessibleDataQuery(user.id,isAdmin,'lm_recebimentos','id,lancamento_servico_id,valor',organizationId).in('lancamento_servico_id',batch).order('id',{ascending:true}).range(from,from+999);
+      if(error)throw error;
+      (data||[]).forEach(r=>totals['g:'+r.lancamento_servico_id]=(totals['g:'+r.lancamento_servico_id]||0)+Number(r.valor||0));
       if(!data||data.length<1000)break;
       from+=1000;
      }
@@ -93,13 +106,15 @@ export default function LancamentoServicos(){
  const resumo=useMemo(()=>{
   let recebido=0,aReceber=0;
   filtered.forEach(item=>{
-   const valor=Math.max(0,Number(item.valor||0));
-   const tem=Object.prototype.hasOwnProperty.call(recebimentosState.totals,item.id);
-   const total=Number(recebimentosState.totals[item.id]||0);
+   const key=(item.__group?'g:':'s:')+item.id;
+   const valor=Math.max(0,Number(item.__group?item.valor_total:item.valor)||0);
+   const tem=Object.prototype.hasOwnProperty.call(recebimentosState.totals,key);
+   const total=Number(recebimentosState.totals[key]||0);
    const pago=tem?Math.min(total,valor):item.status_financeiro==='PAGO'?valor:0;
    recebido+=pago;aReceber+=Math.max(0,valor-pago);
   });
-  return{registros:filtered.length,recebido,aReceber,clientes:new Set(filtered.map(x=>x.cliente_id||x.cliente).filter(Boolean)).size,comFolhas:filtered.filter(x=>Array.isArray(x.folhas_gastas)&&x.folhas_gastas.some(f=>!f.e_rascunho&&f.tipo_folha&&Number(f.quantidade)>0)).length};
+  const filhos=filtered.flatMap(x=>x.__group?(x.children||[]):[x]);
+  return{registros:filtered.length,recebido,aReceber,clientes:new Set(filtered.map(x=>x.cliente_id||x.cliente).filter(Boolean)).size,comFolhas:filhos.filter(x=>Array.isArray(x.folhas_gastas)&&x.folhas_gastas.some(f=>!f.e_rascunho&&f.tipo_folha&&Number(f.quantidade)>0)).length};
  },[filtered,recebimentosState]);
 
  const resumoIndisponivel=organizationLoading||!organizationId||recebimentosState.loading||!!recebimentosState.error;
@@ -308,7 +323,7 @@ export default function LancamentoServicos(){
 
  const exportar=()=>{
   if(!filtered.length){toast({title:'Aviso',description:'Nenhum dado para exportar.',variant:'destructive'});return}
-  const data=filtered.map(i=>({DATA:dateBR(i.data),SERVIÇO:i.lm_servicos?.servico||'N/A',CLIENTE:i.lm_clientes?.nome||i.cliente||'-','FOLHAS GASTAS':folhasText(i.folhas_gastas),STATUS:i.status_financeiro||'PAGO',PAGAMENTO:i.forma_pagamento||'-',VALOR:Number(i.valor||0)}));
+  const data=filtered.map(i=>({DATA:dateBR(i.data),SERVIÇO:i.__group?(i.children||[]).map(c=>c.lm_servicos?.servico||'Serviço').join(' + '):i.lm_servicos?.servico||'N/A',CLIENTE:i.lm_clientes?.nome||i.cliente||'-','FOLHAS GASTAS':i.__group?(i.children||[]).map(c=>folhasText(c.folhas_gastas)).filter(v=>v!=='-').join('; '):folhasText(i.folhas_gastas),STATUS:i.status_financeiro||'PAGO',PAGAMENTO:i.forma_pagamento||'-',VALOR:Number(i.__group?i.valor_total:i.valor||0)}));
   const ws=XLSX.utils.json_to_sheet(data),wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'Serviços');
   XLSX.writeFile(wb,`Servicos_LM_${meses[exportFilters.month]}_${exportFilters.year}.xlsx`);
@@ -327,6 +342,7 @@ export default function LancamentoServicos(){
     <div className="flex flex-wrap gap-2">
      <Button variant="outline" onClick={()=>setStockOpen(true)}><PackageSearch className="mr-2 h-4 w-4"/>Estoque</Button>
      <Button variant="outline" onClick={()=>setExportOpen(true)}><Download className="mr-2 h-4 w-4"/>Exportar</Button>
+     <Button variant="outline" onClick={()=>setGroupOpen(true)} disabled={organizationLoading||!organizationId}><Receipt className="mr-2 h-4 w-4"/>Novo Lançamento</Button>
      <Button onClick={()=>openDialog()} disabled={organizationLoading||!organizationId} className="text-white" style={{background:CYAN}}><Plus className="mr-2 h-4 w-4"/>Novo Serviço</Button>
     </div>
    </div>
@@ -376,6 +392,7 @@ export default function LancamentoServicos(){
     </DialogContent>
    </Dialog>
 
+   <NovoLancamentoAgrupado open={groupOpen} onClose={()=>setGroupOpen(false)} onSaved={refresh}/>
    <ModalLancamentoPadrao open={addOpen} onClose={closeDialog} title={editingId?'Editar Serviço':'Novo Serviço'} description={editingId?'Atualize os dados do serviço.':'Registre um novo serviço prestado.'} icon={Receipt} theme="cyan" footer={
     <>
      <Button type="button" variant="outline" onClick={closeDialog} disabled={saving} className="h-11 rounded-xl border-border px-5">Cancelar</Button>
@@ -425,25 +442,26 @@ export default function LancamentoServicos(){
        </TableHeader>
        <TableBody>
         {loading?<TableRow><TableCell colSpan={7} className="py-12 text-center">Carregando...</TableCell></TableRow>:!filtered.length?<TableRow><TableCell colSpan={7} className="py-12 text-center text-muted-foreground">Nenhum serviço encontrado.</TableCell></TableRow>:filtered.map(x=>{
-         const materiais=folhasText(x.folhas_gastas);
+         const materiais=x.__group?(x.children||[]).map(c=>folhasText(c.folhas_gastas)).filter(v=>v!=='-').join('; ')||'-':folhasText(x.folhas_gastas),valorLinha=Number(x.__group?x.valor_total:x.valor)||0;
          return(
-          <TableRow key={x.id} className="h-14 hover:bg-muted/40">
+          <TableRow key={(x.__group?'g:':'s:')+x.id} className="h-14 hover:bg-muted/40">
            <TableCell className="overflow-hidden whitespace-nowrap">{dateBR(x.data)}</TableCell>
-           <TableCell className="overflow-hidden"><div className="truncate font-semibold" title={x.lm_servicos?.servico||'N/A'}>{x.lm_servicos?.servico||'N/A'}</div><div className="truncate text-xs text-muted-foreground" title={x.forma_pagamento||''}>{x.forma_pagamento||''}</div></TableCell>
+           <TableCell className="overflow-hidden"><div className="truncate font-semibold" title={x.__group?'Lançamento agrupado':x.lm_servicos?.servico||'N/A'}>{x.__group?(x.children||[]).map(c=>c.lm_servicos?.servico||'Serviço').join(' + ')||'Lançamento agrupado':x.lm_servicos?.servico||'N/A'}</div><div className="truncate text-xs text-muted-foreground">{x.__group?(x.children||[]).length+' serviço(s) agrupado(s)':x.forma_pagamento||''}</div></TableCell>
            <TableCell className="overflow-hidden"><div className="truncate" title={x.lm_clientes?.nome||x.cliente||'-'}>{x.lm_clientes?.nome||x.cliente||'-'}</div></TableCell>
            <TableCell className="overflow-hidden"><div className="w-full min-w-0 truncate whitespace-nowrap" title={materiais}>{materiais}</div></TableCell>
            <TableCell className="overflow-hidden whitespace-nowrap">{x.status_financeiro||'PAGO'}</TableCell>
-           <TableCell className="overflow-hidden whitespace-nowrap text-right font-bold" style={{color:CYAN}}>{BRL.format(Number(x.valor)||0)}</TableCell>
+           <TableCell className="overflow-hidden whitespace-nowrap text-right font-bold" style={{color:CYAN}}>{BRL.format(valorLinha)}</TableCell>
            <TableCell className="whitespace-nowrap">
             <div className="flex items-center justify-center gap-1">
-             <Button variant="ghost" size="icon" onClick={()=>openDialog(x)} style={{color:CYAN}} title="Editar serviço" className="h-8 w-8 shrink-0"><Edit className="h-4 w-4"/></Button>
-             <AlertDialog>
+             {!x.__group&&<Button variant="ghost" size="icon" onClick={()=>openDialog(x)} style={{color:CYAN}} title="Editar serviço" className="h-8 w-8 shrink-0"><Edit className="h-4 w-4"/></Button>}
+             {!x.__group&&<AlertDialog>
               <AlertDialogTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-red-500" title="Excluir serviço"><Trash2 className="h-4 w-4"/></Button></AlertDialogTrigger>
               <AlertDialogContent>
                <AlertDialogHeader><AlertDialogTitle>Excluir serviço?</AlertDialogTitle><AlertDialogDescription>Essa ação não poderá ser desfeita. Se este serviço possuir recebimentos vinculados, eles também serão excluídos. Deseja continuar?</AlertDialogDescription></AlertDialogHeader>
                <AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={()=>remove(x.id)} className="bg-red-600">Excluir</AlertDialogAction></AlertDialogFooter>
               </AlertDialogContent>
-             </AlertDialog>
+             </AlertDialog>}
+             {x.__group&&<span className="px-2 text-xs text-muted-foreground">Agrupado</span>}
             </div>
            </TableCell>
           </TableRow>
@@ -457,4 +475,3 @@ export default function LancamentoServicos(){
   </motion.div>
  );
 }
-
