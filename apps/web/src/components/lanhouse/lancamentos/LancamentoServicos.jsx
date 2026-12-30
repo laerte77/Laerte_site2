@@ -1,4 +1,4 @@
-import React,{useState,useMemo,useCallback}from'react';
+import React,{useState,useMemo,useCallback,useEffect}from'react';
 import{motion}from'framer-motion';
 import{Plus,Trash2,Search,Download,Edit,Loader2,AlertTriangle,PackageSearch,RotateCcw,Receipt}from'lucide-react';
 import{supabase}from'@/lib/customSupabaseClient';
@@ -56,8 +56,72 @@ export default function LancamentoServicos(){
  const[formData,setFormData]=useState(initial);
 
  const folhasText=useCallback(v=>!Array.isArray(v)||!v.length?'-':v.filter(x=>!x.e_rascunho&&x.tipo_folha&&x.quantidade).map(x=>`${x.tipo_folha} - ${x.quantidade} un`).join(', ')||'-',[]);
+
  const filtered=useMemo(()=>!searchTerm.trim()?servicosLancados:servicosLancados.filter(i=>(i.lm_servicos?.servico||'').toLowerCase().includes(searchTerm.toLowerCase())||(i.lm_clientes?.nome||i.cliente||'').toLowerCase().includes(searchTerm.toLowerCase())),[searchTerm,servicosLancados]);
- const total=filtered.reduce((s,x)=>s+Number(x.valor||0),0);
+
+ // Busca os recebimentos dos serviços que passaram pelos filtros.
+ const[recebimentosPorServico,setRecebimentosPorServico]=useState({});
+
+ useEffect(()=>{
+  let active=true;
+  const ids=filtered.map(item=>item.id).filter(Boolean);
+
+  if(!user?.id||!ids.length){
+   setRecebimentosPorServico({});
+   return()=>{active=false};
+  }
+
+  supabase.from('lm_recebimentos')
+   .select('lanc_servico_id,valor')
+   .eq('user_id',user.id)
+   .in('lanc_servico_id',ids)
+   .then(({data,error})=>{
+    if(!active)return;
+
+    if(error){
+     console.error('[Serviços] Erro ao carregar recebimentos:',error);
+     setRecebimentosPorServico({});
+     return;
+    }
+
+    const totals={};
+
+    (data||[]).forEach(item=>{
+     const id=item.lanc_servico_id;
+     totals[id]=(totals[id]||0)+Number(item.valor||0);
+    });
+
+    setRecebimentosPorServico(totals);
+   });
+
+  return()=>{active=false};
+ },[user?.id,filtered]);
+
+ // O recebimento acompanha o mês do serviço, não o mês em que o pagamento aconteceu.
+ const resumo=useMemo(()=>{
+  let recebido=0,aReceber=0;
+
+  filtered.forEach(item=>{
+   const valor=Math.max(0,Number(item.valor||0));
+   const totalRegistrado=Number(recebimentosPorServico[item.id]||0);
+
+   const valorRecebido=totalRegistrado>0
+    ?Math.min(totalRegistrado,valor)
+    :(item.status_financeiro==='PAGO'?valor:0);
+
+   recebido+=valorRecebido;
+   aReceber+=Math.max(0,valor-valorRecebido);
+  });
+
+  return{
+   registros:filtered.length,
+   recebido,
+   aReceber,
+   clientes:new Set(filtered.map(item=>item.cliente_id||item.cliente).filter(Boolean)).size,
+   comFolhas:filtered.filter(item=>Array.isArray(item.folhas_gastas)&&item.folhas_gastas.some(f=>!f.e_rascunho&&f.tipo_folha&&Number(f.quantidade)>0)).length
+  };
+ },[filtered,recebimentosPorServico]);
+
  const selectedServico=servicosOpcoes.find(s=>s.id===formData.servico_id);
  const estoqueAtual=Object.fromEntries(Object.entries(stockData).map(([k,v])=>[k,v.estoqueAtual]));
 
@@ -347,8 +411,8 @@ export default function LancamentoServicos(){
     </div>
    </div>
 
-   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-    {[{l:'Registros',v:filtered.length},{l:'Total',v:BRL.format(total)},{l:'Com Folhas',v:filtered.filter(x=>Array.isArray(x.folhas_gastas)&&x.folhas_gastas.some(f=>!f.e_rascunho)).length},{l:'Clientes',v:new Set(filtered.map(x=>x.cliente_id||x.cliente)).size}].map(x=><Card key={x.l} className="border-border bg-card"><CardContent className="p-4"><p className="text-xs uppercase tracking-wider text-muted-foreground">{x.l}</p><p className="mt-1 text-xl font-bold" style={{color:CYAN}}>{x.v}</p></CardContent></Card>)}
+   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+    {[{l:'Total de Registros',v:resumo.registros},{l:'Valor Recebido',v:BRL.format(resumo.recebido)},{l:'Valor a Receber',v:BRL.format(resumo.aReceber)},{l:'Qtd. de Clientes',v:resumo.clientes},{l:'Serviços com Folha',v:resumo.comFolhas}].map(x=><Card key={x.l} className="border-border bg-card"><CardContent className="p-4"><p className="text-xs uppercase tracking-wider text-muted-foreground">{x.l}</p><p className="mt-1 text-xl font-bold" style={{color:CYAN}}>{x.v}</p></CardContent></Card>)}
    </div>
 
    <Card className="border-border bg-card">
@@ -403,7 +467,7 @@ export default function LancamentoServicos(){
       </Select>
       {selectedServico?.usa_folha&&<Alert className="border-cyan-500/30 bg-cyan-500/10"><AlertTriangle className="h-4 w-4"/><AlertDescription>As folhas utilizadas serão registradas junto ao serviço. A falta de estoque não impede o lançamento.</AlertDescription></Alert>}
      </div>
-     <div className="space-y-2"><Label>Cliente *</Label><Select value={formData.cliente_id} onValueChange={v=>setFormData(p=>({...p,cliente_id:v}))} disabled={saving}><SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue placeholder="Selecione o cliente"/></SelectTrigger><SelectContent><ScrollArea className="h-48">{clientesOpcoes.map(c=><SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</ScrollArea></SelectContent></Select></div>
+     <div className="space-y-2"><Label>Cliente *</Label><Select value={formData.cliente_id} onValueChange={v=>setFormData(p=>({...p,cliente_id:v}))} disabled={saving}><SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue placeholder="Selecione o cliente"/></SelectTrigger><SelectContent><ScrollArea className="h-48">{clientesOpcoes.map(c=><SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</ScrollArea></Select></div>
      <div className="space-y-2"><Label>Status do pagamento *</Label><Select value={formData.status_financeiro} onValueChange={v=>setFormData(p=>({...p,status_financeiro:v,forma_pagamento:v==='DEVENDO'?'':p.forma_pagamento}))} disabled={saving}><SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue placeholder="Selecione o status"/></SelectTrigger><SelectContent><SelectItem value="PAGO">Pago</SelectItem><SelectItem value="DEVENDO">Devendo</SelectItem></SelectContent></Select></div>
      {formData.status_financeiro==='PAGO'&&<div className="space-y-2"><Label>Forma de Pagamento *</Label><Select value={formData.forma_pagamento} onValueChange={v=>setFormData(p=>({...p,forma_pagamento:v}))} disabled={saving}><SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue placeholder="Selecione o pagamento"/></SelectTrigger><SelectContent>{['Dinheiro','PIX','Cartão de Crédito','Cartão de Débito'].map(x=><SelectItem key={x} value={x}>{x}</SelectItem>)}</SelectContent></Select></div>}
      {selectedServico?.usa_folha&&<div className="space-y-2 border-t border-border pt-4"><FolhasTable folhas={folhasConsumo} setFolhas={setFolhasConsumo} tiposFolha={tiposFolha} estoqueAtual={estoqueAtual} disabled={saving}/></div>}
@@ -462,3 +526,4 @@ export default function LancamentoServicos(){
   </motion.div>
  );
 }
+
