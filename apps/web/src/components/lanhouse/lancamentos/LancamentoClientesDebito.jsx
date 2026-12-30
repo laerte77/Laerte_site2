@@ -18,11 +18,25 @@ import{getAccessibleDataQuery}from'@/lib/dataAccessUtils';
 import{useToast}from'@/components/ui/use-toast';
 
 const C='hsl(var(--neon-lanhouse))';
+const PAGE_SIZE=500;
 const BRL=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 const meses=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const hoje=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo'}).format(new Date());
 const dataBR=v=>v?format(new Date(`${String(v).slice(0,10)}T00:00:00`),'dd/MM/yyyy'):'—';
 const vazio={data:hoje(),cliente:'',servico:'',valor:''};
+
+const fetchAll=async query=>{
+ const rows=[];let from=0;
+ while(true){
+  const{data,error}=await query.range(from,from+PAGE_SIZE-1);
+  if(error)throw error;
+  const page=data||[];
+  rows.push(...page);
+  if(page.length<PAGE_SIZE)break;
+  from+=PAGE_SIZE;
+ }
+ return rows;
+};
 
 export default function LancamentoClientesDebito(){
  const{toast}=useToast();
@@ -48,23 +62,22 @@ export default function LancamentoClientesDebito(){
   setLoading(true);
   try{
    const[a,b,c,d,e]=await Promise.all([
-    getAccessibleDataQuery(user.id,isAdmin,'lm_clientes_debito','*',organizationId).order('data',{ascending:false}),
-    getAccessibleDataQuery(user.id,isAdmin,'lm_lanc_servicos','id,user_id,organizacao_id,data,cliente,cliente_id,valor,status_financeiro,forma_pagamento,lm_servicos(servico),lm_clientes(nome)',organizationId).in('status_financeiro',['DEVENDO','PARCIAL']).order('data',{ascending:false}),
-    getAccessibleDataQuery(user.id,isAdmin,'lm_recebimentos','*',organizationId).order('data',{ascending:false}),
-    getAccessibleDataQuery(user.id,isAdmin,'lm_clientes','nome',organizationId).order('nome'),
-    getAccessibleDataQuery(user.id,isAdmin,'lm_servicos','servico',organizationId).order('servico')
+    fetchAll(getAccessibleDataQuery(user.id,isAdmin,'lm_clientes_debito','*',organizationId).order('data',{ascending:false}).order('id',{ascending:false})),
+    fetchAll(getAccessibleDataQuery(user.id,isAdmin,'lm_lanc_servicos','id,user_id,organizacao_id,data,cliente,cliente_id,valor,status_financeiro,forma_pagamento,lm_servicos(servico),lm_clientes(nome)',organizationId).in('status_financeiro',['DEVENDO','PARCIAL']).order('data',{ascending:false}).order('id',{ascending:false})),
+    fetchAll(getAccessibleDataQuery(user.id,isAdmin,'lm_recebimentos','*',organizationId).order('data',{ascending:false}).order('id',{ascending:false})),
+    fetchAll(getAccessibleDataQuery(user.id,isAdmin,'lm_clientes','nome',organizationId).order('nome')),
+    fetchAll(getAccessibleDataQuery(user.id,isAdmin,'lm_servicos','servico',organizationId).order('servico'))
    ]);
-   for(const result of[a,b,c,d,e])if(result.error)throw result.error;
    if(requestId!==requestRef.current)return;
-   const manuais=(a.data||[]).map(x=>({...x,origem:'debito',origem_id:x.id,nome_servico:x.servico}));
-   const lancamentos=(b.data||[]).map(x=>({...x,origem:'servico',origem_id:x.id,nome_cliente:x.lm_clientes?.nome||x.cliente,nome_servico:x.lm_servicos?.servico||'Serviço'}));
+   const manuais=a.map(x=>({...x,origem:'debito',origem_id:x.id,nome_cliente:x.cliente,nome_servico:x.servico}));
+   const lancamentos=b.map(x=>({...x,origem:'servico',origem_id:x.id,nome_cliente:x.lm_clientes?.nome||x.cliente,nome_servico:x.lm_servicos?.servico||'Serviço'}));
    setItems([...manuais,...lancamentos]);
-   setRecebimentos(c.data||[]);
-   setClientes(d.data||[]);
-   setServicos(e.data||[]);
+   setRecebimentos(c);
+   setClientes(d);
+   setServicos(e);
   }catch(e){
    if(requestId!==requestRef.current)return;
-   console.error(e);
+   console.error('[Clientes com Débito]',e);
    toast({title:'Erro ao carregar',description:e.message||'Não foi possível carregar os débitos.',variant:'destructive'});
   }finally{if(requestId===requestRef.current)setLoading(false)}
  },[user?.id,isAdmin,organizationId,organizationLoading,toast]);
@@ -77,9 +90,9 @@ export default function LancamentoClientesDebito(){
  useEffect(()=>{
   if(organizationLoading||!user?.id||!organizationId)return;
   const ch=supabase.channel(`debitos_${user.id}_${organizationId}`)
-   .on('postgres_changes',{event:'*',schema:'public',table:'lm_clientes_debito',filter:`user_id=eq.${user.id}`},fetchData)
-   .on('postgres_changes',{event:'*',schema:'public',table:'lm_lanc_servicos',filter:`user_id=eq.${user.id}`},fetchData)
-   .on('postgres_changes',{event:'*',schema:'public',table:'lm_recebimentos',filter:`user_id=eq.${user.id}`},fetchData)
+   .on('postgres_changes',{event:'*',schema:'public',table:'lm_clientes_debito',filter:`organizacao_id=eq.${organizationId}`},fetchData)
+   .on('postgres_changes',{event:'*',schema:'public',table:'lm_lanc_servicos',filter:`organizacao_id=eq.${organizationId}`},fetchData)
+   .on('postgres_changes',{event:'*',schema:'public',table:'lm_recebimentos',filter:`organizacao_id=eq.${organizationId}`},fetchData)
    .subscribe();
   return()=>supabase.removeChannel(ch);
  },[user?.id,organizationId,organizationLoading,fetchData]);
@@ -139,7 +152,7 @@ export default function LancamentoClientesDebito(){
   }
   const valor=Number(String(payment.valor).replace(',','.'));
   if(!payment.data||!Number.isFinite(valor)||valor<=0||!payment.forma_pagamento){
-   toast({title:'Dados inválidos',description:'Informe data, valor e forma de pagamento.',variant:'destructive'});return;
+   toast({title:'Dados inválidos',description:'Informe data, valor e forma de pagamento.',variant:'destructive');return;
   }
   if(valor>saldo(current)+0.009){
    toast({title:'Valor acima do saldo',description:`O saldo restante é ${BRL.format(saldo(current))}.`,variant:'destructive'});return;
