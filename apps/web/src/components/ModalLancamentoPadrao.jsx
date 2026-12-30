@@ -17,7 +17,6 @@ export default function ModalLancamentoPadrao({open,onClose,title,description,ic
    <DialogContent
     onInteractOutside={e=>e.preventDefault()}
     onPointerDownOutside={e=>e.preventDefault()}
-    onEscapeKeyDown={e=>e.preventDefault()}
     className="w-[calc(100%-2rem)] max-w-[620px] overflow-hidden rounded-[24px] border-0 bg-[hsl(var(--card-bg))] p-0 text-foreground shadow-[0_30px_100px_rgba(0,0,0,.65)]"
     style={{border:`1px solid ${t.border}`,boxShadow:`0 30px 100px rgba(0,0,0,.65),0 0 35px ${t.glow}`}}
    >
@@ -43,3 +42,4 @@ export default function ModalLancamentoPadrao({open,onClose,title,description,ic
   </Dialog>
  );
 }
+
