@@ -194,7 +194,6 @@ export default function LancamentoServicos(){
   const v=validate();
   if(!v.ok){toast({title:'Atenção',description:v.msg,variant:'destructive'});return}
   setSaving(true);
-
   try{
    let registrarRecebimentoNaEdicao=false,recebimentoParaSincronizar=null;
    if(editingId&&isOnline){
@@ -213,10 +212,8 @@ export default function LancamentoServicos(){
     if(totalRecebido>0&&valorNumerico!==Number(servicoAtual.valor||0)&&!recebimentoParaSincronizar)throw new Error('Este serviço possui pagamentos parciais ou vários recebimentos. O valor não pode ser alterado para preservar o histórico financeiro.');
     if(totalRecebido>0&&!recebimentoParaSincronizar&&(formData.data!==String(servicoAtual.data||'').slice(0,10)||formData.forma_pagamento!==(servicoAtual.forma_pagamento||'')))throw new Error('Este serviço possui vários recebimentos. A data e a forma de pagamento não podem ser alteradas por esta tela.');
    }
-
    const usaFolhas=!!selectedServico?.usa_folha;
    let folhasParaSalvar=usaFolhas&&folhasConsumo.length?folhasConsumo:null,custosPendentes=[];
-
    if(usaFolhas&&folhasConsumo.length){
     if(isOnline){
      const resultado=await prepararCustosFolhas(folhasConsumo,originalFolhas,!!editingId,formData.data);
@@ -231,27 +228,23 @@ export default function LancamentoServicos(){
      custosPendentes=[...new Set(custosPendentes)];
     }
    }
-
    const payload={
     user_id:user.id,organizacao_id:organizationId,data:formData.data,servico_id:formData.servico_id,cliente_id:formData.cliente_id,
     cliente:clientesOpcoes.find(c=>c.id===formData.cliente_id)?.nome||null,
     valor:valorNumerico,status_financeiro:formData.status_financeiro,
     forma_pagamento:formData.status_financeiro==='PAGO'?formData.forma_pagamento:null,folhas_gastas:folhasParaSalvar
    };
-
    if(!isOnline&&!editingId){
     await saveOfflineData('lm_servicos',payload);
     toast({title:'Serviço salvo localmente',description: custosPendentes.length?`Custo pendente para: ${custosPendentes.join(', ')}.`:'Serviço guardado no dispositivo para sincronização.'});
     checkPending();
    }else{
     if(!isOnline){toast({title:'Offline',description:'Edição offline não permitida.',variant:'destructive'});return}
-
     if(editingId){
      const servicoAnterior=servicosLancados.find(x=>x.id===editingId);
      if(!servicoAnterior||servicoAnterior.organizacao_id!==organizationId)throw new Error('Serviço não localizado na organização ativa.');
      const{error}=await supabase.from('lm_lanc_servicos').update(payload).eq('id',editingId).eq('user_id',user.id).eq('organizacao_id',organizationId);
      if(error)throw error;
-
      try{
       if(recebimentoParaSincronizar){
        const{error:recUpdateError}=await supabase.from('lm_recebimentos').update({data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento}).eq('id',recebimentoParaSincronizar.id).eq('user_id',user.id).eq('organizacao_id',organizationId);
@@ -281,7 +274,6 @@ export default function LancamentoServicos(){
       }
      }
     }
-
     toast(custosPendentes.length
      ?{title:'Serviço registrado com custo pendente',description:`Confira o cadastro ou as compras destas folhas: ${custosPendentes.join(', ')}.`,variant:'destructive'}
      :{title:'Sucesso',description:editingId?'Serviço atualizado.':'Serviço registrado.'});
@@ -342,8 +334,7 @@ export default function LancamentoServicos(){
     <div className="flex flex-wrap gap-2">
      <Button variant="outline" onClick={()=>setStockOpen(true)}><PackageSearch className="mr-2 h-4 w-4"/>Estoque</Button>
      <Button variant="outline" onClick={()=>setExportOpen(true)}><Download className="mr-2 h-4 w-4"/>Exportar</Button>
-     <Button variant="outline" onClick={()=>setGroupOpen(true)} disabled={organizationLoading||!organizationId}><Receipt className="mr-2 h-4 w-4"/>Novo Lançamento</Button>
-     <Button onClick={()=>openDialog()} disabled={organizationLoading||!organizationId} className="text-white" style={{background:CYAN}}><Plus className="mr-2 h-4 w-4"/>Novo Serviço</Button>
+     <Button onClick={()=>setGroupOpen(true)} disabled={organizationLoading||!organizationId} className="text-white" style={{background:CYAN}}><Plus className="mr-2 h-4 w-4"/>Novo Serviço</Button>
     </div>
    </div>
 
@@ -357,21 +348,16 @@ export default function LancamentoServicos(){
     ].map(x=><Card key={x.l} className="border-border bg-card"><CardContent className="p-4"><p className="text-xs uppercase tracking-wider text-muted-foreground">{x.l}</p><p className="mt-1 text-xl font-bold" style={{color:CYAN}}>{x.v}</p></CardContent></Card>)}
    </div>
 
-   <Card className="border-border bg-card">
-    <CardContent className="p-4">
-     <div className="flex flex-col gap-3 xl:flex-row">
-      <div className="relative flex-1">
-       <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"/>
-       <Input value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} placeholder="Buscar serviço ou cliente..." className="h-10 pl-9"/>
-      </div>
-      <div className="flex flex-wrap gap-2">
-       <Select value={selectedMonth} onValueChange={setSelectedMonth}><SelectTrigger className="w-[140px]"><SelectValue/></SelectTrigger><SelectContent>{meses.map((m,i)=><SelectItem key={i} value={String(i)}>{m}</SelectItem>)}</SelectContent></Select>
-       <Select value={selectedYear} onValueChange={setSelectedYear}><SelectTrigger className="w-[110px]"><SelectValue/></SelectTrigger><SelectContent>{availableYears().map(y=><SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent></Select>
-       <Button variant="outline" onClick={()=>setSearchTerm('')}><RotateCcw className="mr-2 h-4 w-4"/>Limpar</Button>
-      </div>
+   <Card className="border-border bg-card"><CardContent className="p-4">
+    <div className="flex flex-col gap-3 xl:flex-row">
+     <div className="relative flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"/><Input value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} placeholder="Buscar serviço ou cliente..." className="h-10 pl-9"/></div>
+     <div className="flex flex-wrap gap-2">
+      <Select value={selectedMonth} onValueChange={setSelectedMonth}><SelectTrigger className="w-[140px]"><SelectValue/></SelectTrigger><SelectContent>{meses.map((m,i)=><SelectItem key={i} value={String(i)}>{m}</SelectItem>)}</SelectContent></Select>
+      <Select value={selectedYear} onValueChange={setSelectedYear}><SelectTrigger className="w-[110px]"><SelectValue/></SelectTrigger><SelectContent>{availableYears().map(y=><SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent></Select>
+      <Button variant="outline" onClick={()=>setSearchTerm('')}><RotateCcw className="mr-2 h-4 w-4"/>Limpar</Button>
      </div>
-    </CardContent>
-   </Card>
+    </div>
+   </CardContent></Card>
 
    <Dialog open={stockOpen} onOpenChange={setStockOpen}>
     <DialogContent className="bg-card border-border sm:max-w-[800px]">
@@ -393,10 +379,11 @@ export default function LancamentoServicos(){
    </Dialog>
 
    <NovoLancamentoAgrupado open={groupOpen} onClose={()=>setGroupOpen(false)} onSaved={refresh}/>
-   <ModalLancamentoPadrao open={addOpen} onClose={closeDialog} title={editingId?'Editar Serviço':'Novo Serviço'} description={editingId?'Atualize os dados do serviço.':'Registre um novo serviço prestado.'} icon={Receipt} theme="cyan" footer={
+
+   <ModalLancamentoPadrao open={addOpen} onClose={closeDialog} title="Editar Serviço" description="Atualize os dados do serviço." icon={Receipt} theme="cyan" footer={
     <>
      <Button type="button" variant="outline" onClick={closeDialog} disabled={saving} className="h-11 rounded-xl border-border px-5">Cancelar</Button>
-     <Button type="button" onClick={save} disabled={saving||organizationLoading||!organizationId} className="h-11 rounded-xl px-6 font-semibold text-white" style={{background:CYAN}}>{saving?<><Loader2 className="mr-2 h-4 w-4 animate-spin"/>Salvando...</>:editingId?'Atualizar':'Salvar'}</Button>
+     <Button type="button" onClick={save} disabled={saving||organizationLoading||!organizationId} className="h-11 rounded-xl px-6 font-semibold text-white" style={{background:CYAN}}>{saving?<><Loader2 className="mr-2 h-4 w-4 animate-spin"/>Salvando...</>:'Atualizar'}</Button>
     </>
    }>
     <form id="form-servico" onSubmit={save} noValidate className="max-h-[calc(100vh-300px)] space-y-5 overflow-y-auto overflow-x-hidden pr-1">
@@ -425,53 +412,42 @@ export default function LancamentoServicos(){
     </form>
    </ModalLancamentoPadrao>
 
-   <Card className="border-border bg-card">
-    <CardContent className="min-w-0 p-0">
-     <ScrollArea className="h-[560px] w-full max-w-full">
-      <Table className="w-full min-w-[1050px] table-fixed">
-       <TableHeader className="sticky top-0 z-10 bg-secondary/70">
-        <TableRow className="h-11">
-         <TableHead className="w-[9%] min-w-[90px] whitespace-nowrap">Data</TableHead>
-         <TableHead className="w-[14%] min-w-[140px]">Serviço</TableHead>
-         <TableHead className="w-[15%] min-w-[140px]">Cliente</TableHead>
-         <TableHead className="w-[36%] min-w-[300px]">Folhas</TableHead>
-         <TableHead className="w-[9%] min-w-[90px]">Status</TableHead>
-         <TableHead className="w-[8%] min-w-[90px] text-right">Valor</TableHead>
-         <TableHead className="w-[9%] min-w-[100px] text-center">Ações</TableHead>
+   <Card className="border-border bg-card"><CardContent className="min-w-0 p-0">
+    <ScrollArea className="h-[560px] w-full max-w-full">
+     <Table className="w-full min-w-[1050px] table-fixed">
+      <TableHeader className="sticky top-0 z-10 bg-secondary/70"><TableRow className="h-11">
+       <TableHead className="w-[9%] min-w-[90px] whitespace-nowrap">Data</TableHead>
+       <TableHead className="w-[14%] min-w-[140px]">Serviço</TableHead>
+       <TableHead className="w-[15%] min-w-[140px]">Cliente</TableHead>
+       <TableHead className="w-[36%] min-w-[300px]">Folhas</TableHead>
+       <TableHead className="w-[9%] min-w-[90px]">Status</TableHead>
+       <TableHead className="w-[8%] min-w-[90px] text-right">Valor</TableHead>
+       <TableHead className="w-[9%] min-w-[100px] text-center">Ações</TableHead>
+      </TableRow></TableHeader>
+      <TableBody>
+       {loading?<TableRow><TableCell colSpan={7} className="py-12 text-center">Carregando...</TableCell></TableRow>:!filtered.length?<TableRow><TableCell colSpan={7} className="py-12 text-center text-muted-foreground">Nenhum serviço encontrado.</TableCell></TableRow>:filtered.map(x=>{
+        const materiais=x.__group?(x.children||[]).map(c=>folhasText(c.folhas_gastas)).filter(v=>v!=='-').join('; ')||'-':folhasText(x.folhas_gastas),valorLinha=Number(x.__group?x.valor_total:x.valor)||0;
+        return <TableRow key={(x.__group?'g:':'s:')+x.id} className="h-14 hover:bg-muted/40">
+         <TableCell className="overflow-hidden whitespace-nowrap">{dateBR(x.data)}</TableCell>
+         <TableCell className="overflow-hidden"><div className="truncate font-semibold" title={x.__group?'Lançamento agrupado':x.lm_servicos?.servico||'N/A'}>{x.__group?(x.children||[]).map(c=>c.lm_servicos?.servico||'Serviço').join(' + ')||'Lançamento agrupado':x.lm_servicos?.servico||'N/A'}</div><div className="truncate text-xs text-muted-foreground">{x.__group?(x.children||[]).length+' serviço(s) agrupado(s)':x.forma_pagamento||''}</div></TableCell>
+         <TableCell className="overflow-hidden"><div className="truncate" title={x.lm_clientes?.nome||x.cliente||'-'}>{x.lm_clientes?.nome||x.cliente||'-'}</div></TableCell>
+         <TableCell className="overflow-hidden"><div className="w-full min-w-0 truncate whitespace-nowrap" title={materiais}>{materiais}</div></TableCell>
+         <TableCell className="overflow-hidden whitespace-nowrap">{x.status_financeiro||'PAGO'}</TableCell>
+         <TableCell className="overflow-hidden whitespace-nowrap text-right font-bold" style={{color:CYAN}}>{BRL.format(valorLinha)}</TableCell>
+         <TableCell className="whitespace-nowrap"><div className="flex items-center justify-center gap-1">
+          {!x.__group&&<Button variant="ghost" size="icon" onClick={()=>openDialog(x)} style={{color:CYAN}} title="Editar serviço" className="h-8 w-8 shrink-0"><Edit className="h-4 w-4"/></Button>}
+          {!x.__group&&<AlertDialog><AlertDialogTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-red-500" title="Excluir serviço"><Trash2 className="h-4 w-4"/></Button></AlertDialogTrigger><AlertDialogContent>
+           <AlertDialogHeader><AlertDialogTitle>Excluir serviço?</AlertDialogTitle><AlertDialogDescription>Essa ação não poderá ser desfeita. Se este serviço possuir recebimentos vinculados, eles também serão excluídos. Deseja continuar?</AlertDialogDescription></AlertDialogHeader>
+           <AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={()=>remove(x.id)} className="bg-red-600">Excluir</AlertDialogAction></AlertDialogFooter>
+          </AlertDialogContent></AlertDialog>}
+          {x.__group&&<span className="px-2 text-xs text-muted-foreground">Agrupado</span>}
+         </div></TableCell>
         </TableRow>
-       </TableHeader>
-       <TableBody>
-        {loading?<TableRow><TableCell colSpan={7} className="py-12 text-center">Carregando...</TableCell></TableRow>:!filtered.length?<TableRow><TableCell colSpan={7} className="py-12 text-center text-muted-foreground">Nenhum serviço encontrado.</TableCell></TableRow>:filtered.map(x=>{
-         const materiais=x.__group?(x.children||[]).map(c=>folhasText(c.folhas_gastas)).filter(v=>v!=='-').join('; ')||'-':folhasText(x.folhas_gastas),valorLinha=Number(x.__group?x.valor_total:x.valor)||0;
-         return(
-          <TableRow key={(x.__group?'g:':'s:')+x.id} className="h-14 hover:bg-muted/40">
-           <TableCell className="overflow-hidden whitespace-nowrap">{dateBR(x.data)}</TableCell>
-           <TableCell className="overflow-hidden"><div className="truncate font-semibold" title={x.__group?'Lançamento agrupado':x.lm_servicos?.servico||'N/A'}>{x.__group?(x.children||[]).map(c=>c.lm_servicos?.servico||'Serviço').join(' + ')||'Lançamento agrupado':x.lm_servicos?.servico||'N/A'}</div><div className="truncate text-xs text-muted-foreground">{x.__group?(x.children||[]).length+' serviço(s) agrupado(s)':x.forma_pagamento||''}</div></TableCell>
-           <TableCell className="overflow-hidden"><div className="truncate" title={x.lm_clientes?.nome||x.cliente||'-'}>{x.lm_clientes?.nome||x.cliente||'-'}</div></TableCell>
-           <TableCell className="overflow-hidden"><div className="w-full min-w-0 truncate whitespace-nowrap" title={materiais}>{materiais}</div></TableCell>
-           <TableCell className="overflow-hidden whitespace-nowrap">{x.status_financeiro||'PAGO'}</TableCell>
-           <TableCell className="overflow-hidden whitespace-nowrap text-right font-bold" style={{color:CYAN}}>{BRL.format(valorLinha)}</TableCell>
-           <TableCell className="whitespace-nowrap">
-            <div className="flex items-center justify-center gap-1">
-             {!x.__group&&<Button variant="ghost" size="icon" onClick={()=>openDialog(x)} style={{color:CYAN}} title="Editar serviço" className="h-8 w-8 shrink-0"><Edit className="h-4 w-4"/></Button>}
-             {!x.__group&&<AlertDialog>
-              <AlertDialogTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-red-500" title="Excluir serviço"><Trash2 className="h-4 w-4"/></Button></AlertDialogTrigger>
-              <AlertDialogContent>
-               <AlertDialogHeader><AlertDialogTitle>Excluir serviço?</AlertDialogTitle><AlertDialogDescription>Essa ação não poderá ser desfeita. Se este serviço possuir recebimentos vinculados, eles também serão excluídos. Deseja continuar?</AlertDialogDescription></AlertDialogHeader>
-               <AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={()=>remove(x.id)} className="bg-red-600">Excluir</AlertDialogAction></AlertDialogFooter>
-              </AlertDialogContent>
-             </AlertDialog>}
-             {x.__group&&<span className="px-2 text-xs text-muted-foreground">Agrupado</span>}
-            </div>
-           </TableCell>
-          </TableRow>
-         );
-        })}
-       </TableBody>
-      </Table>
-     </ScrollArea>
-    </CardContent>
-   </Card>
+       })}
+      </TableBody>
+     </Table>
+    </ScrollArea>
+   </CardContent></Card>
   </motion.div>
  );
 }
