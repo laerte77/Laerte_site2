@@ -6,7 +6,7 @@ import{Label}from'@/components/ui/label';
 import{Card,CardContent,CardHeader,CardTitle}from'@/components/ui/card';
 import{useToast}from'@/components/ui/use-toast';
 import{AlertDialog,AlertDialogAction,AlertDialogCancel,AlertDialogContent,AlertDialogDescription,AlertDialogFooter,AlertDialogHeader,AlertDialogTitle,AlertDialogTrigger}from'@/components/ui/alert-dialog';
-import{supabase}from'@/lib/customSupabaseClient';
+import supabase from'@/lib/customSupabaseClient';
 import{useAuth}from'@/contexts/SupabaseAuthContext';
 import{getAccessibleDataQuery}from'@/lib/dataAccessUtils';
 import ModalLancamentoPadrao from'@/components/ModalLancamentoPadrao';
@@ -43,7 +43,9 @@ export default function CadastroInsumos(){
    if(mounted.current&&request===requestRef.current)setData(rows);
   }catch(e){
    if(mounted.current&&request===requestRef.current)toast({title:'Erro ao carregar insumos',description:e.message||'Não foi possível carregar os dados.',variant:'destructive'});
-  }finally{if(mounted.current&&request===requestRef.current)setLoading(false)}
+  }finally{
+   if(mounted.current&&request===requestRef.current)setLoading(false);
+  }
  },[user,isAdmin,organizationId,organizationLoading,toast]);
 
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;requestRef.current++}},[]);
@@ -83,8 +85,9 @@ export default function CadastroInsumos(){
    if(error)throw error;
    toast({title:'Sucesso',description:editId?'Insumo atualizado.':'Insumo cadastrado.'});
    closeForm();await load();
-  }catch(e){toast({title:'Erro ao salvar insumo',description:e.message||'Não foi possível salvar.',variant:'destructive')}
-  finally{setSaving(false)}
+  }catch(e){
+   toast({title:'Erro ao salvar insumo',description:e.message||'Não foi possível salvar.',variant:'destructive'});
+  }finally{setSaving(false)}
  };
 
  const remove=async id=>{
@@ -94,8 +97,9 @@ export default function CadastroInsumos(){
    const{error}=await supabase.from('lm_insumos').delete().eq('id',id).eq('organizacao_id',organizationId);
    if(error)throw error;
    toast({title:'Sucesso',description:'Insumo excluído.'});await load();
-  }catch(e){toast({title:'Erro ao excluir',description:e.message||'Não foi possível excluir.',variant:'destructive')}
-  finally{setSaving(false)}
+  }catch(e){
+   toast({title:'Erro ao excluir',description:e.message||'Não foi possível excluir.',variant:'destructive'});
+  }finally{setSaving(false)}
  };
 
  const list=data.filter(x=>`${x.nome||''} ${x.unidade||''}`.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt-BR',{sensitivity:'base',numeric:true}));
