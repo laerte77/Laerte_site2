@@ -1,5 +1,4 @@
 import React,{useState,useMemo,useCallback,useEffect}from'react';
-import{motion}from'framer-motion';
 import{Plus,Trash2,Search,Download,Edit,Loader2,AlertTriangle,PackageSearch,RotateCcw,Receipt}from'lucide-react';
 import{supabase}from'@/lib/customSupabaseClient';
 import{useAuth}from'@/contexts/SupabaseAuthContext';
@@ -179,7 +178,6 @@ export default function LancamentoServicos(){
   const v=validate();
   if(!v.ok){toast({title:'Atenção',description:v.msg,variant:'destructive'});return}
   setSaving(true);
-
   try{
    let registrarRecebimentoNaEdicao=false,recebimentoParaSincronizar=null;
    if(editingId&&isOnline){
@@ -198,10 +196,8 @@ export default function LancamentoServicos(){
     if(totalRecebido>0&&valorNumerico!==Number(servicoAtual.valor||0)&&!recebimentoParaSincronizar)throw new Error('Este serviço possui pagamentos parciais ou vários recebimentos. O valor não pode ser alterado para preservar o histórico financeiro.');
     if(totalRecebido>0&&!recebimentoParaSincronizar&&(formData.data!==String(servicoAtual.data||'').slice(0,10)||formData.forma_pagamento!==(servicoAtual.forma_pagamento||'')))throw new Error('Este serviço possui vários recebimentos. A data e a forma de pagamento não podem ser alteradas por esta tela.');
    }
-
    const usaFolhas=!!selectedServico?.usa_folha;
    let folhasParaSalvar=usaFolhas&&folhasConsumo.length?folhasConsumo:null,custosPendentes=[];
-
    if(usaFolhas&&folhasConsumo.length){
     if(isOnline){
      const resultado=await prepararCustosFolhas(folhasConsumo,originalFolhas,!!editingId,formData.data);
@@ -216,27 +212,23 @@ export default function LancamentoServicos(){
      custosPendentes=[...new Set(custosPendentes)];
     }
    }
-
    const payload={
     user_id:user.id,organizacao_id:organizationId,data:formData.data,servico_id:formData.servico_id,cliente_id:formData.cliente_id,
     cliente:clientesOpcoes.find(c=>c.id===formData.cliente_id)?.nome||null,
     valor:valorNumerico,status_financeiro:formData.status_financeiro,
     forma_pagamento:formData.status_financeiro==='PAGO'?formData.forma_pagamento:null,folhas_gastas:folhasParaSalvar
    };
-
    if(!isOnline&&!editingId){
     await saveOfflineData('lm_servicos',payload);
     toast({title:'Serviço salvo localmente',description: custosPendentes.length?`Custo pendente para: ${custosPendentes.join(', ')}.`:'Serviço guardado no dispositivo para sincronização.'});
     checkPending();
    }else{
     if(!isOnline){toast({title:'Offline',description:'Edição offline não permitida.',variant:'destructive'});return}
-
     if(editingId){
      const servicoAnterior=servicosLancados.find(x=>x.id===editingId);
      if(!servicoAnterior||servicoAnterior.organizacao_id!==organizationId)throw new Error('Serviço não localizado na organização ativa.');
      const{error}=await supabase.from('lm_lanc_servicos').update(payload).eq('id',editingId).eq('user_id',user.id).eq('organizacao_id',organizationId);
      if(error)throw error;
-
      try{
       if(recebimentoParaSincronizar){
        const{error:recUpdateError}=await supabase.from('lm_recebimentos').update({data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento}).eq('id',recebimentoParaSincronizar.id).eq('user_id',user.id).eq('organizacao_id',organizationId);
@@ -266,7 +258,6 @@ export default function LancamentoServicos(){
       }
      }
     }
-
     toast(custosPendentes.length
      ?{title:'Serviço registrado com custo pendente',description:`Confira o cadastro ou as compras destas folhas: ${custosPendentes.join(', ')}.`,variant:'destructive'}
      :{title:'Sucesso',description:editingId?'Serviço atualizado.':'Serviço registrado.'});
@@ -316,7 +307,7 @@ export default function LancamentoServicos(){
  };
 
  return(
-  <motion.div initial={{opacity:0,y:20}} animate={{opacity:1,y:0}} className="space-y-5">
+  <div className="space-y-5">
    <OfflineIndicator/>
    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
     <div>
@@ -448,6 +439,6 @@ export default function LancamentoServicos(){
      </ScrollArea>
     </CardContent>
    </Card>
-  </motion.div>
+  </div>
  );
 }
