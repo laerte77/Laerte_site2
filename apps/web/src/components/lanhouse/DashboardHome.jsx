@@ -13,6 +13,7 @@ const years=Array.from({length:5},(_,i)=>new Date().getFullYear()-i);
 const fmt=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v||0));
 const dateKey=(y,m,d)=>`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
 const getMonth=d=>Number(String(d).slice(5,7))-1;
+const normalizar=s=>String(s||'').trim().toLocaleUpperCase('pt-BR');
 const initialData={saldoGeral:0,entradas:0,despesas:0,saldo:0,dizimosOfertasPeriodo:0,clientes:0,pedidos:0,debitos:0,aReceber:0,despesasPrevistas:0,topClientes:[],topServicos:[],entradasChart:[],despesasChart:[]};
 
 export default function DashboardHome(){
@@ -51,18 +52,18 @@ export default function DashboardHome(){
     servRes,despRes,cliRes,pedRes,debRes,prevRes,
     allServRes,allDespRes,allDizimosRes,dizimosPeriodoRes,despAnoRes,recRes
    ]=await Promise.all([
-    fetchAll(orgQuery('lm_lanc_servicos','id,data,valor,status_financeiro,cliente,cliente_id,lm_clientes(nome),lm_servicos(servico)').gte('data',start).lte('data',end).in('status_financeiro',['DEVENDO','PARCIAL'])),
+    fetchAll(orgQuery('lm_lanc_servicos','id,data,valor,status_financeiro,cliente,cliente_id,lm_clientes(nome),lm_servicos(servico)').gte('data',start).lte('data',end).in('status_financeiro',['DEVENDO','PARCIAL']).order('id')),
     fetchAll(orgQuery('lm_lanc_despesas','data,valor').gte('data',start).lte('data',end)),
     fetchAll(orgQuery('lm_clientes','id')),
     fetchAll(orgQuery('lm_pedidos','data_pedido,status').gte('data_pedido',start).lte('data_pedido',end)),
-    fetchAll(orgQuery('lm_clientes_debito','id,cliente,data,status,valor').gte('data',start).lte('data',end)),
+    fetchAll(orgQuery('lm_clientes_debito','id,cliente,status,valor').order('id')),
     fetchAll(orgQuery('lm_despesas_previstas','data_vencimento,valor,status').gte('data_vencimento',start).lte('data_vencimento',end)),
-    fetchAll(orgQuery('lm_lanc_servicos','id,data,valor,status_financeiro').order('id',{ascending:true})),
+    fetchAll(orgQuery('lm_lanc_servicos','id,data,valor,status_financeiro,cliente,cliente_id,lm_clientes(nome),lm_servicos(servico)').order('id')),
     fetchAll(orgQuery('lm_lanc_despesas','valor')),
     fetchAll(orgQuery('lm_dizimos_ofertas','valor')),
     fetchAll(orgQuery('lm_dizimos_ofertas','data,valor').gte('data',start).lte('data',end)),
     fetchAll(orgQuery('lm_lanc_despesas','data,valor').gte('data',ys).lte('data',ye)),
-    fetchAll(orgQuery('lm_recebimentos','id,lanc_servico_id,debito_id,data,valor').order('id',{ascending:true}))
+    fetchAll(orgQuery('lm_recebimentos','id,lanc_servico_id,debito_id,data,valor').order('id'))
    ]);
 
    if(requestId!==requestRef.current)return;
@@ -71,54 +72,70 @@ export default function DashboardHome(){
    if(err)throw err;
 
    const soma=arr=>arr.reduce((total,item)=>total+Number(item.valor||0),0);
-   const serv=servRes.data||[],debitosPeriodo=debRes.data||[],recebimentos=recRes.data||[];
+   const serv=servRes.data||[],debitos=debRes.data||[],recebimentos=recRes.data||[];
    const despesas=soma(despRes.data||[]),totalDizimos=soma(allDizimosRes.data||[]),dizimosPeriodo=soma(dizimosPeriodoRes.data||[]);
    const recebidoServico=new Map(),recebidoDebito=new Map();
 
    recebimentos.forEach(r=>{
-    if(r.lanc_servico_id)recebidoServico.set(r.lanc_servico_id,(recebidoServico.get(r.lanc_servico_id)||0)+Number(r.valor||0));
-    if(r.debito_id)recebidoDebito.set(r.debito_id,(recebidoDebito.get(r.debito_id)||0)+Number(r.valor||0));
+    const valor=Number(r.valor)||0;
+    if(r.lanc_servico_id)recebidoServico.set(r.lanc_servico_id,(recebidoServico.get(r.lanc_servico_id)||0)+valor);
+    if(r.debito_id)recebidoDebito.set(r.debito_id,(recebidoDebito.get(r.debito_id)||0)+valor);
    });
 
-   // PAGO sem recebimento vinculado permanece quitado por compatibilidade histórica.
-   const pagosAntigos=(allServRes.data||[]).filter(s=>s.status_financeiro==='PAGO'&&!recebidoServico.has(s.id));
-   const pendenteServicos=serv.reduce((total,s)=>total+Math.max(0,Number(s.valor||0)-(recebidoServico.get(s.id)||0)),0);
-   const pendenteDebitos=debitosPeriodo.reduce((total,d)=>total+Math.max(0,Number(d.valor||0)-(recebidoDebito.get(d.id)||0)),0);
-   const aReceber=pendenteServicos+pendenteDebitos;
+   // Valores a receber: todos os débitos e serviços pendentes da organização.
+   const situacoesPendentes=['DEVENDO','PENDENTE','PARCIAL'];
+   const pendenteDebitos=debitos
+    .filter(d=>situacoesPendentes.includes(normalizar(d.status)))
+    .reduce((total,d)=>total+Math.max(0,Number(d.valor||0)-(recebidoDebito.get(d.id)||0)),0);
 
-   const clientesComDebito=new Set(
-    debitosPeriodo
-     .filter(d=>Number(d.valor||0)-(recebidoDebito.get(d.id)||0)>0.009)
-     .map(d=>String(d.cliente||'').trim().toLocaleUpperCase('pt-BR'))
-     .filter(Boolean)
-   );
+   const pendenteServicos=(allServRes.data||[])
+    .filter(s=>situacoesPendentes.includes(normalizar(s.status_financeiro)))
+    .reduce((total,s)=>total+Math.max(0,Number(s.valor||0)-(recebidoServico.get(s.id)||0)),0);
+
+   const aReceber=pendenteDebitos+pendenteServicos;
+
+   // Clientes com débito: registros manuais e serviços com saldo pendente.
+   const clientesComDebito=new Set();
+   debitos.filter(d=>situacoesPendentes.includes(normalizar(d.status))&&Number(d.valor||0)-(recebidoDebito.get(d.id)||0)>0.009)
+    .forEach(d=>{const nome=normalizar(d.cliente);if(nome)clientesComDebito.add(nome)});
+
    serv.forEach(s=>{
     if(Number(s.valor||0)-(recebidoServico.get(s.id)||0)>0.009){
      const nome=s.lm_clientes?.nome||s.cliente||s.cliente_id;
-     if(nome)clientesComDebito.add(String(nome).trim().toLocaleUpperCase('pt-BR'));
+     if(nome)clientesComDebito.add(normalizar(nome));
     }
    });
 
+   // PAGO sem recebimento vinculado permanece quitado por compatibilidade histórica.
+   const pagosAntigos=(allServRes.data||[]).filter(s=>normalizar(s.status_financeiro)==='PAGO'&&!recebidoServico.has(s.id));
    const recebimentosPeriodo=recebimentos.filter(r=>r.data>=start&&r.data<=end);
-   const recebimentosAno=recebimentos.filter(r=>r.data>=ys&&r.data<=ye);
    const pagosPeriodo=pagosAntigos.filter(s=>s.data>=start&&s.data<=end);
    const pagosAno=pagosAntigos.filter(s=>s.data>=ys&&s.data<=ye);
    const entradas=soma(recebimentosPeriodo)+soma(pagosPeriodo);
    const saldo=entradas-despesas-dizimosPeriodo;
    const saldoGeral=soma(recebimentos)+soma(pagosAntigos)-soma(allDespRes.data||[])-totalDizimos;
 
-   const clientesMap={},servicosMap={};
-   serv.forEach(i=>{
-    const cliente=i.lm_clientes?.nome||i.cliente||'Outros',servico=i.lm_servicos?.servico||'Outros';
-    clientesMap[cliente]=(clientesMap[cliente]||0)+Number(i.valor||0);
-    servicosMap[servico]=(servicosMap[servico]||0)+Number(i.valor||0);
+   // Rankings: somente recebimentos ligados a lançamentos de serviços.
+   const servicosPorId=new Map((allServRes.data||[]).map(s=>[s.id,s]));
+   const clientesMap=new Map(),servicosMap=new Map();
+
+   recebimentos.forEach(r=>{
+    if(!r.lanc_servico_id)return;
+    const servicoLancado=servicosPorId.get(r.lanc_servico_id);
+    if(!servicoLancado)return;
+    const valor=Number(r.valor)||0;
+    const cliente=String(servicoLancado.lm_clientes?.nome||servicoLancado.cliente||'Outros').trim()||'Outros';
+    const servico=String(servicoLancado.lm_servicos?.servico||'Outros').trim()||'Outros';
+    clientesMap.set(cliente,(clientesMap.get(cliente)||0)+valor);
+    servicosMap.set(servico,(servicosMap.get(servico)||0)+valor);
    });
-   const topClientes=Object.entries(clientesMap).sort((a,b)=>b[1]-a[1]).slice(0,5);
-   const topServicos=Object.entries(servicosMap).sort((a,b)=>b[1]-a[1]).slice(0,5);
+
+   const topClientes=[...clientesMap.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5);
+   const topServicos=[...servicosMap.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5);
    const entradasChart=months.map(name=>({name,Entradas:0}));
    const despesasChart=months.map(name=>({name,Despesas:0}));
 
-   [...recebimentosAno,...pagosAno].forEach(i=>{
+   [...recebimentosPeriodo,...pagosAno.filter(i=>i.data>=start&&i.data<=end)].forEach(i=>{
     const m=getMonth(i.data);
     if(m>=0&&m<12)entradasChart[m].Entradas+=Number(i.valor||0);
    });
@@ -194,7 +211,7 @@ export default function DashboardHome(){
    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
     {[{title:'Top 5 Clientes',items:data.topClientes,color:'text-[hsl(var(--neon-lanhouse))]'},{title:'Top 5 Serviços',items:data.topServicos,color:'text-cyan-300'}].map((group,idx)=>(
      <NeonCard key={group.title} colorScheme="lanhouse" className="p-5"><h3 className="mb-4 text-lg font-semibold">{group.title}</h3>
-      {group.items.length?group.items.map(([name,value],i)=><div key={name} className="mb-4"><div className="mb-1 flex justify-between gap-3 text-sm"><span className="truncate">{String(i+1).padStart(2,'0')} • {name}</span><b className={group.color}>{fmt(value)}</b></div><div className="h-2 overflow-hidden rounded-full bg-border"><div className={`h-full rounded-full ${idx?'bg-cyan-300':'bg-[hsl(var(--neon-lanhouse))]'}`} style={{width:`${Math.max(value/(group.items[0][1]||1)*100,8)}%`}}/></div></div>):<p className="py-8 text-center text-sm text-muted-foreground">Nenhum dado no período.</p>}
+      {group.items.length?group.items.map(([name,value],i)=><div key={name} className="mb-4"><div className="mb-1 flex justify-between gap-3 text-sm"><span className="truncate">{String(i+1).padStart(2,'0')} • {name}</span><b className={group.color}>{fmt(value)}</b></div><div className="h-2 overflow-hidden rounded-full bg-border"><div className={`h-full rounded-full ${idx?'bg-cyan-300':'bg-[hsl(var(--neon-lanhouse))]'}`} style={{width:`${Math.max(value/(group.items[0][1]||1)*100,8)}%`}}/></div></div>):<p className="py-8 text-center text-sm text-muted-foreground">Nenhum recebimento registrado.</p>}
      </NeonCard>
     ))}
    </div>
