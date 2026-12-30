@@ -261,7 +261,7 @@ export const AuthProvider = ({ children }) => {
         setOrganizationLoading(false);
       }
     }
-  }, [user, toast]);
+  }, [user?.id, toast]);
 
   // Atualiza organizações após autenticação.
   useEffect(() => {
