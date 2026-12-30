@@ -1,5 +1,5 @@
-import React,{useCallback,useEffect,useMemo,useRef,useState}from'react';
-import{Wallet,Users,ArrowUp,ArrowDown,ShoppingCart,CreditCard,CalendarClock,AlertTriangle,CheckCircle2,Printer,Activity,TrendingUp,RefreshCw,Package,Receipt}from'lucide-react';
+import React,{useCallback,useEffect,useRef,useState}from'react';
+import{Wallet,Users,ArrowUp,ArrowDown,ShoppingCart,CreditCard,CalendarClock,AlertTriangle,CheckCircle2,Printer,Activity,TrendingUp,RefreshCw,Receipt}from'lucide-react';
 import{useAuth}from'@/contexts/SupabaseAuthContext';
 import{supabase}from'@/lib/customSupabaseClient';
 import{getAccessibleDataQuery}from'@/lib/dataAccessUtils';
@@ -26,7 +26,7 @@ export default function DashboardHome(){
  const now=new Date();
  const[filters,setFilters]=useState({year:now.getFullYear(),month:now.getMonth()});
  const[data,setData]=useState(empty),[loading,setLoading]=useState(true),[refreshing,setRefreshing]=useState(false),[error,setError]=useState(null);
- const requestRef=useRef(0),mounted=useRef(false);
+ const requestRef=useRef(0);
  const orgId=activeOrganization?.id;
  const cacheKey=orgId?`${orgId}:${filters.year}:${filters.month}`:null;
 
@@ -59,36 +59,40 @@ export default function DashboardHome(){
    };
 
    const[
-    servicesPeriod,servicesAll,expensesPeriod,expensesYear,expensesAll,
-    clientsPeriod,ordersPeriod,debts,planned,receipts,oldPaid,dizimos
+    servicesAll,expensesPeriod,expensesYear,expensesAll,
+    clientsPeriod,ordersPeriod,debts,planned,receipts,oldPaid,dizimos,grouped
    ]=await Promise.all([
-    pages(()=>org('lm_lanc_servicos','id,data,valor,status_financeiro,cliente,cliente_id,lm_clientes(nome),lm_servicos(servico)').gte('data',start).lte('data',end).order('id')),
-    pages(()=>org('lm_lanc_servicos','id,data,valor,status_financeiro,cliente,cliente_id,lm_clientes(nome),lm_servicos(servico)').order('id')),
+    pages(()=>org('lm_lanc_servicos','id,data,valor,status_financeiro,cliente,cliente_id,lancamento_id,lm_clientes(nome),lm_servicos(servico)').is('lancamento_id',null).order('id')),
     pages(()=>org('lm_lanc_despesas','id,data,valor').gte('data',start).lte('data',end).order('id')),
     pages(()=>org('lm_lanc_despesas','id,data,valor').gte('data',yearStart).lte('data',yearEnd).order('id')),
     pages(()=>org('lm_lanc_despesas','id,valor').order('id')),
-    pages(()=>org('lm_lanc_servicos','id,cliente,cliente_id,lm_clientes(nome)').gte('data',start).lte('data',end).order('id')),
+    pages(()=>org('lm_lanc_servicos','id,cliente,cliente_id,lancamento_id,lm_clientes(nome)').gte('data',start).lte('data',end).order('id')),
     pages(()=>org('lm_pedidos','id,data_pedido').gte('data_pedido',start).lte('data_pedido',end).order('id')),
     pages(()=>org('lm_clientes_debito','id,cliente,status,valor').order('id')),
     pages(()=>org('lm_despesas_previstas','id,data_vencimento,valor,status').gte('data_vencimento',start).lte('data_vencimento',end).order('id')),
-    pages(()=>org('lm_recebimentos','id,lanc_servico_id,debito_id,data,valor').order('id')),
-    pages(()=>org('lm_lanc_servicos','id,data,valor').eq('status_financeiro','PAGO').order('id')),
-    pages(()=>org('lm_dizimos_ofertas','id,valor').order('id'))
+    pages(()=>org('lm_recebimentos','id,lanc_servico_id,debito_id,lancamento_servico_id,data,valor').order('id')),
+    pages(()=>org('lm_lanc_servicos','id,data,valor,lancamento_id').is('lancamento_id',null).eq('status_financeiro','PAGO').order('id')),
+    pages(()=>org('lm_dizimos_ofertas','id,valor').order('id')),
+    pages(()=>org('lm_lancamentos_servicos','id,data,cliente,cliente_id,valor_total,status_financeiro').order('id'))
    ]);
 
    if(id!==requestRef.current)return;
    const sum=arr=>arr.reduce((t,x)=>t+Number(x.valor||0),0);
-   const receivedServices=new Map(),receivedDebts=new Map();
+   const receivedServices=new Map(),receivedDebts=new Map(),receivedGrouped=new Map();
    receipts.forEach(r=>{
     if(r.lanc_servico_id)receivedServices.set(r.lanc_servico_id,(receivedServices.get(r.lanc_servico_id)||0)+Number(r.valor||0));
     if(r.debito_id)receivedDebts.set(r.debito_id,(receivedDebts.get(r.debito_id)||0)+Number(r.valor||0));
+    if(r.lancamento_servico_id)receivedGrouped.set(r.lancamento_servico_id,(receivedGrouped.get(r.lancamento_servico_id)||0)+Number(r.valor||0));
    });
 
    const debitBalances=debts.map(d=>({item:d,balance:Math.max(0,Number(d.valor||0)-(receivedDebts.get(d.id)||0))}));
    const serviceBalances=servicesAll.map(s=>({item:s,balance:Math.max(0,Number(s.valor||0)-(receivedServices.get(s.id)||0))}));
+   const groupedBalances=grouped.map(g=>({item:g,balance:Math.max(0,Number(g.valor_total||0)-(receivedGrouped.get(g.id)||0))}));
+
    const debitPending=debitBalances.filter(x=>x.balance>0.009).reduce((t,x)=>t+x.balance,0);
    const servicePending=serviceBalances.filter(x=>pending.includes(norm(x.item.status_financeiro))&&x.balance>0.009).reduce((t,x)=>t+x.balance,0);
-   const aReceber=debitPending+servicePending;
+   const groupedPending=groupedBalances.filter(x=>pending.includes(norm(x.item.status_financeiro))&&x.balance>0.009).reduce((t,x)=>t+x.balance,0);
+   const aReceber=debitPending+servicePending+groupedPending;
 
    const uniqueClients=new Set();
    clientsPeriod.forEach(s=>{
@@ -102,6 +106,9 @@ export default function DashboardHome(){
     const name=item.lm_clientes?.nome||item.cliente;
     if(name)debtClients.add(norm(name));
    });
+   groupedBalances.filter(x=>pending.includes(norm(x.item.status_financeiro))&&x.balance>0.009).forEach(({item})=>{
+    if(item.cliente)debtClients.add(norm(item.cliente));
+   });
 
    const receiptsPeriod=receipts.filter(r=>r.data>=start&&r.data<=end);
    const receiptsYear=receipts.filter(r=>r.data>=yearStart&&r.data<=yearEnd);
@@ -110,22 +117,32 @@ export default function DashboardHome(){
    const legacyYear=paidWithoutReceipt.filter(s=>s.data>=yearStart&&s.data<=yearEnd);
 
    const serviceById=new Map(servicesAll.map(s=>[s.id,s]));
+   const groupedById=new Map(grouped.map(g=>[g.id,g]));
    const clientTotals=new Map(),serviceTotals=new Map();
+
    receiptsPeriod.forEach(r=>{
-    if(!r.lanc_servico_id)return;
-    const s=serviceById.get(r.lanc_servico_id);
-    if(!s)return;
-    const client=String(s.lm_clientes?.nome||s.cliente||'Outros').trim()||'Outros';
-    const service=String(s.lm_servicos?.servico||'Outros').trim()||'Outros';
-    clientTotals.set(client,(clientTotals.get(client)||0)+Number(r.valor||0));
-    serviceTotals.set(service,(serviceTotals.get(service)||0)+Number(r.valor||0));
+    if(r.lanc_servico_id){
+     const s=serviceById.get(r.lanc_servico_id);
+     if(!s)return;
+     const client=String(s.lm_clientes?.nome||s.cliente||'Outros').trim()||'Outros';
+     const service=String(s.lm_servicos?.servico||'Outros').trim()||'Outros';
+     clientTotals.set(client,(clientTotals.get(client)||0)+Number(r.valor||0));
+     serviceTotals.set(service,(serviceTotals.get(service)||0)+Number(r.valor||0));
+    }else if(r.lancamento_servico_id){
+     const g=groupedById.get(r.lancamento_servico_id);
+     if(!g)return;
+     const client=String(g.cliente||'Outros').trim()||'Outros';
+     clientTotals.set(client,(clientTotals.get(client)||0)+Number(r.valor||0));
+    }
    });
+
    const topClients=[...clientTotals].sort((a,b)=>b[1]-a[1]).slice(0,5);
    const topServices=[...serviceTotals].sort((a,b)=>b[1]-a[1]).slice(0,5);
-
    const incomeChart=months.map(name=>({name,Entradas:0}));
    const expenseChart=months.map(name=>({name,Despesas:0}));
-   receiptsYear.filter(r=>r.lanc_servico_id).forEach(r=>{
+
+   receiptsYear.forEach(r=>{
+    if(!r.lanc_servico_id&&!r.lancamento_servico_id)return;
     const m=monthIndex(r.data);
     if(m>=0&&m<12)incomeChart[m].Entradas+=Number(r.valor||0);
    });
@@ -138,12 +155,12 @@ export default function DashboardHome(){
     if(m>=0&&m<12)expenseChart[m].Despesas+=Number(e.valor||0);
    });
 
-   const entradas=receiptsPeriod.reduce((t,r)=>t+Number(r.valor||0),0)+sum(legacyPeriod);
+   const entradas=receiptsPeriod.filter(r=>r.lanc_servico_id||r.lancamento_servico_id).reduce((t,r)=>t+Number(r.valor||0),0)+sum(legacyPeriod);
    const despesas=sum(expensesPeriod);
    const previstas=sum(planned);
    const realizadas=despesas;
    const diferenca=previstas-realizadas;
-   const saldoGeral=receipts.filter(r=>r.lanc_servico_id).reduce((t,r)=>t+Number(r.valor||0),0)-sum(expensesAll)-sum(dizimos);
+   const saldoGeral=receipts.filter(r=>r.lanc_servico_id||r.lancamento_servico_id).reduce((t,r)=>t+Number(r.valor||0),0)-sum(expensesAll)-sum(dizimos);
    const saldo=entradas-despesas;
 
    const alerts=[];
@@ -154,8 +171,8 @@ export default function DashboardHome(){
 
    const result={
     saldoGeral,entradas,despesas,saldo,clientes:uniqueClients.size,pedidos:ordersPeriod.length,
-    debitos:debtClients.size,aReceber,previstas,realizadas,diferenca,topClientes:topClients,
-    topServicos:topServices,entradasChart:incomeChart,despesasChart:expenseChart,alertas:alerts
+    debitos:debtClients.size,aReceber,previstas,realizadas,diferenca,topClientes,
+    topServicos,entradasChart:incomeChart,despesasChart:expenseChart,alertas:alerts
    };
    dashboardCache.set(cacheKey,{data:result,time:Date.now()});
    if(id===requestRef.current)setData(result);
@@ -169,14 +186,13 @@ export default function DashboardHome(){
  },[user?.id,isAdmin,orgId,organizationLoading,filters,cacheKey]);
 
  useEffect(()=>{
-  mounted.current=true;
   fetchData();
-  return()=>{mounted.current=false;requestRef.current++};
+  return()=>{requestRef.current++};
  },[fetchData]);
 
  useEffect(()=>{
   if(!user?.id||!orgId||organizationLoading)return;
-  const tables=['lm_lanc_servicos','lm_lanc_despesas','lm_clientes_debito','lm_despesas_previstas','lm_recebimentos','lm_pedidos','lm_dizimos_ofertas'];
+  const tables=['lm_lanc_servicos','lm_lancamentos_servicos','lm_lanc_despesas','lm_clientes_debito','lm_despesas_previstas','lm_recebimentos','lm_pedidos','lm_dizimos_ofertas'];
   const channel=supabase.channel('lm_dashboard_'+orgId);
   tables.forEach(table=>channel.on('postgres_changes',{event:'*',schema:'public',table,filter:'organizacao_id=eq.'+orgId},()=>fetchData(true)));
   channel.subscribe();
