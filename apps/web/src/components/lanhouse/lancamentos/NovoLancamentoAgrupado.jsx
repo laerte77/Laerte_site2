@@ -1,4 +1,3 @@
-
 import React,{useMemo,useState}from'react';
 import{Plus,Trash2,Loader2,Receipt}from'lucide-react';
 import{supabase}from'@/lib/customSupabaseClient';
