@@ -32,12 +32,8 @@ export default function DashboardHome(){
 
  const fetchData=useCallback(async(force=false)=>{
   if(!user?.id||organizationLoading||!orgId)return;
-  const id=++requestRef.current;
-  const cached=dashboardCache.get(cacheKey);
-  if(cached&&!force){
-   setData(cached.data);setLoading(false);
-   if(Date.now()-cached.time<CACHE_TTL)return;
-  }
+  const id=++requestRef.current,cached=dashboardCache.get(cacheKey);
+  if(cached&&!force){setData(cached.data);setLoading(false);if(Date.now()-cached.time<CACHE_TTL)return}
   if(cached)setRefreshing(true);else setLoading(true);
   setError(null);
   try{
@@ -48,161 +44,86 @@ export default function DashboardHome(){
    const org=(table,columns)=>getAccessibleDataQuery(user.id,isAdmin,table,columns,orgId);
    const pages=async factory=>{
     const rows=[],size=1000;let from=0;
-    while(true){
-     const{data,error}=await factory().range(from,from+size-1);
-     if(error)throw error;
-     rows.push(...(data||[]));
-     if(!data||data.length<size)break;
-     from+=size;
-    }
+    while(true){const{data,error}=await factory().range(from,from+size-1);if(error)throw error;rows.push(...(data||[]));if(!data||data.length<size)break;from+=size}
     return rows;
    };
-
-   const[
-    servicesAll,expensesPeriod,expensesYear,expensesAll,
-    clientsPeriod,ordersPeriod,debts,planned,receipts,oldPaid,dizimos,grouped
-   ]=await Promise.all([
-    pages(()=>org('lm_lanc_servicos','id,data,valor,status_financeiro,cliente,cliente_id,lancamento_id,lm_clientes(nome),lm_servicos(servico)').is('lancamento_id',null).order('id')),
+   const[servicesAll,expensesPeriod,expensesYear,expensesAll,clientsPeriod,ordersPeriod,debts,planned,receipts,oldPaid,dizimos]=await Promise.all([
+    pages(()=>org('lm_lanc_servicos','id,data,valor,status_financeiro,cliente,cliente_id,lm_clientes(nome),lm_servicos(servico)').order('id')),
     pages(()=>org('lm_lanc_despesas','id,data,valor').gte('data',start).lte('data',end).order('id')),
     pages(()=>org('lm_lanc_despesas','id,data,valor').gte('data',yearStart).lte('data',yearEnd).order('id')),
     pages(()=>org('lm_lanc_despesas','id,valor').order('id')),
-    pages(()=>org('lm_lanc_servicos','id,cliente,cliente_id,lancamento_id,lm_clientes(nome)').gte('data',start).lte('data',end).order('id')),
+    pages(()=>org('lm_lanc_servicos','id,cliente,cliente_id,lm_clientes(nome)').gte('data',start).lte('data',end).order('id')),
     pages(()=>org('lm_pedidos','id,data_pedido').gte('data_pedido',start).lte('data_pedido',end).order('id')),
     pages(()=>org('lm_clientes_debito','id,cliente,status,valor').order('id')),
     pages(()=>org('lm_despesas_previstas','id,data_vencimento,valor,status').gte('data_vencimento',start).lte('data_vencimento',end).order('id')),
-    pages(()=>org('lm_recebimentos','id,lanc_servico_id,debito_id,lancamento_servico_id,data,valor').order('id')),
-    pages(()=>org('lm_lanc_servicos','id,data,valor,lancamento_id').is('lancamento_id',null).eq('status_financeiro','PAGO').order('id')),
-    pages(()=>org('lm_dizimos_ofertas','id,valor').order('id')),
-    pages(()=>org('lm_lancamentos_servicos','id,data,cliente,cliente_id,valor_total,status_financeiro').order('id'))
+    pages(()=>org('lm_recebimentos','id,lanc_servico_id,debito_id,data,valor').order('id')),
+    pages(()=>org('lm_lanc_servicos','id,data,valor').eq('status_financeiro','PAGO').order('id')),
+    pages(()=>org('lm_dizimos_ofertas','id,valor').order('id'))
    ]);
-
    if(id!==requestRef.current)return;
    const sum=arr=>arr.reduce((t,x)=>t+Number(x.valor||0),0);
-   const receivedServices=new Map(),receivedDebts=new Map(),receivedGrouped=new Map();
+   const receivedServices=new Map(),receivedDebts=new Map();
    receipts.forEach(r=>{
     if(r.lanc_servico_id)receivedServices.set(r.lanc_servico_id,(receivedServices.get(r.lanc_servico_id)||0)+Number(r.valor||0));
     if(r.debito_id)receivedDebts.set(r.debito_id,(receivedDebts.get(r.debito_id)||0)+Number(r.valor||0));
-    if(r.lancamento_servico_id)receivedGrouped.set(r.lancamento_servico_id,(receivedGrouped.get(r.lancamento_servico_id)||0)+Number(r.valor||0));
    });
-
    const debitBalances=debts.map(d=>({item:d,balance:Math.max(0,Number(d.valor||0)-(receivedDebts.get(d.id)||0))}));
    const serviceBalances=servicesAll.map(s=>({item:s,balance:Math.max(0,Number(s.valor||0)-(receivedServices.get(s.id)||0))}));
-   const groupedBalances=grouped.map(g=>({item:g,balance:Math.max(0,Number(g.valor_total||0)-(receivedGrouped.get(g.id)||0))}));
-
    const debitPending=debitBalances.filter(x=>x.balance>0.009).reduce((t,x)=>t+x.balance,0);
    const servicePending=serviceBalances.filter(x=>pending.includes(norm(x.item.status_financeiro))&&x.balance>0.009).reduce((t,x)=>t+x.balance,0);
-   const groupedPending=groupedBalances.filter(x=>pending.includes(norm(x.item.status_financeiro))&&x.balance>0.009).reduce((t,x)=>t+x.balance,0);
-   const aReceber=debitPending+servicePending+groupedPending;
-
+   const aReceber=debitPending+servicePending;
    const uniqueClients=new Set();
-   clientsPeriod.forEach(s=>{
-    const idClient=s.cliente_id||s.lm_clientes?.nome||s.cliente;
-    if(idClient)uniqueClients.add(String(idClient).trim().toLocaleUpperCase('pt-BR'));
-   });
-
+   clientsPeriod.forEach(s=>{const c=s.cliente_id||s.lm_clientes?.nome||s.cliente;if(c)uniqueClients.add(String(c).trim().toLocaleUpperCase('pt-BR'))});
    const debtClients=new Set();
    debitBalances.filter(x=>x.balance>0.009).forEach(({item})=>{if(item.cliente)debtClients.add(norm(item.cliente))});
-   serviceBalances.filter(x=>pending.includes(norm(x.item.status_financeiro))&&x.balance>0.009).forEach(({item})=>{
-    const name=item.lm_clientes?.nome||item.cliente;
-    if(name)debtClients.add(norm(name));
-   });
-   groupedBalances.filter(x=>pending.includes(norm(x.item.status_financeiro))&&x.balance>0.009).forEach(({item})=>{
-    if(item.cliente)debtClients.add(norm(item.cliente));
-   });
-
+   serviceBalances.filter(x=>pending.includes(norm(x.item.status_financeiro))&&x.balance>0.009).forEach(({item})=>{const name=item.lm_clientes?.nome||item.cliente;if(name)debtClients.add(norm(name))});
    const receiptsPeriod=receipts.filter(r=>r.data>=start&&r.data<=end);
    const receiptsYear=receipts.filter(r=>r.data>=yearStart&&r.data<=yearEnd);
    const paidWithoutReceipt=oldPaid.filter(s=>!receivedServices.has(s.id));
    const legacyPeriod=paidWithoutReceipt.filter(s=>s.data>=start&&s.data<=end);
    const legacyYear=paidWithoutReceipt.filter(s=>s.data>=yearStart&&s.data<=yearEnd);
-
    const serviceById=new Map(servicesAll.map(s=>[s.id,s]));
-   const groupedById=new Map(grouped.map(g=>[g.id,g]));
    const clientTotals=new Map(),serviceTotals=new Map();
-
-   receiptsPeriod.forEach(r=>{
-    if(r.lanc_servico_id){
-     const s=serviceById.get(r.lanc_servico_id);
-     if(!s)return;
-     const client=String(s.lm_clientes?.nome||s.cliente||'Outros').trim()||'Outros';
-     const service=String(s.lm_servicos?.servico||'Outros').trim()||'Outros';
-     clientTotals.set(client,(clientTotals.get(client)||0)+Number(r.valor||0));
-     serviceTotals.set(service,(serviceTotals.get(service)||0)+Number(r.valor||0));
-    }else if(r.lancamento_servico_id){
-     const g=groupedById.get(r.lancamento_servico_id);
-     if(!g)return;
-     const client=String(g.cliente||'Outros').trim()||'Outros';
-     clientTotals.set(client,(clientTotals.get(client)||0)+Number(r.valor||0));
-    }
+   receiptsPeriod.filter(r=>r.lanc_servico_id).forEach(r=>{
+    const s=serviceById.get(r.lanc_servico_id);if(!s)return;
+    const client=String(s.lm_clientes?.nome||s.cliente||'Outros').trim()||'Outros';
+    const service=String(s.lm_servicos?.servico||'Outros').trim()||'Outros';
+    clientTotals.set(client,(clientTotals.get(client)||0)+Number(r.valor||0));
+    serviceTotals.set(service,(serviceTotals.get(service)||0)+Number(r.valor||0));
    });
-
-   const topClients=[...clientTotals].sort((a,b)=>b[1]-a[1]).slice(0,5);
-   const topServices=[...serviceTotals].sort((a,b)=>b[1]-a[1]).slice(0,5);
+   const topClientes=[...clientTotals].sort((a,b)=>b[1]-a[1]).slice(0,5);
+   const topServicos=[...serviceTotals].sort((a,b)=>b[1]-a[1]).slice(0,5);
    const incomeChart=months.map(name=>({name,Entradas:0}));
    const expenseChart=months.map(name=>({name,Despesas:0}));
-
-   receiptsYear.forEach(r=>{
-    if(!r.lanc_servico_id&&!r.lancamento_servico_id)return;
-    const m=monthIndex(r.data);
-    if(m>=0&&m<12)incomeChart[m].Entradas+=Number(r.valor||0);
-   });
-   legacyYear.forEach(s=>{
-    const m=monthIndex(s.data);
-    if(m>=0&&m<12)incomeChart[m].Entradas+=Number(s.valor||0);
-   });
-   expensesYear.forEach(e=>{
-    const m=monthIndex(e.data);
-    if(m>=0&&m<12)expenseChart[m].Despesas+=Number(e.valor||0);
-   });
-
-   const entradas=receiptsPeriod.filter(r=>r.lanc_servico_id||r.lancamento_servico_id).reduce((t,r)=>t+Number(r.valor||0),0)+sum(legacyPeriod);
-   const despesas=sum(expensesPeriod);
-   const previstas=sum(planned);
-   const realizadas=despesas;
-   const diferenca=previstas-realizadas;
-   const saldoGeral=receipts.filter(r=>r.lanc_servico_id||r.lancamento_servico_id).reduce((t,r)=>t+Number(r.valor||0),0)-sum(expensesAll)-sum(dizimos);
+   receiptsYear.filter(r=>r.lanc_servico_id).forEach(r=>{const m=monthIndex(r.data);if(m>=0&&m<12)incomeChart[m].Entradas+=Number(r.valor||0)});
+   legacyYear.forEach(s=>{const m=monthIndex(s.data);if(m>=0&&m<12)incomeChart[m].Entradas+=Number(s.valor||0)});
+   expensesYear.forEach(e=>{const m=monthIndex(e.data);if(m>=0&&m<12)expenseChart[m].Despesas+=Number(e.valor||0)});
+   const entradas=receiptsPeriod.filter(r=>r.lanc_servico_id).reduce((t,r)=>t+Number(r.valor||0),0)+sum(legacyPeriod);
+   const despesas=sum(expensesPeriod),previstas=sum(planned),realizadas=despesas,diferenca=previstas-realizadas;
+   const saldoGeral=receipts.filter(r=>r.lanc_servico_id).reduce((t,r)=>t+Number(r.valor||0),0)-sum(expensesAll)-sum(dizimos);
    const saldo=entradas-despesas;
-
    const alerts=[];
    if(debtClients.size)alerts.push({icon:CreditCard,title:`${debtClients.size} cliente(s) com débito`,description:`Saldo pendente de ${fmt(aReceber)} no histórico.`});
    if(diferenca<0)alerts.push({icon:AlertTriangle,title:'Despesas acima do previsto',description:`Você gastou ${fmt(Math.abs(diferenca))} além do orçamento.`});
    if(planned.some(p=>norm(p.status)==='PENDENTE'&&p.data_vencimento<keyDate(now.getFullYear(),now.getMonth()+1,now.getDate())))alerts.push({icon:CalendarClock,title:'Despesas previstas pendentes',description:'Existem despesas previstas ainda não resolvidas.'});
    if(!alerts.length)alerts.push({icon:CheckCircle2,title:'Controle financeiro',description:'Nenhum alerta financeiro relevante identificado neste período.'});
-
-   const result={
-    saldoGeral,entradas,despesas,saldo,clientes:uniqueClients.size,pedidos:ordersPeriod.length,
-    debitos:debtClients.size,aReceber,previstas,realizadas,diferenca,topClientes,
-    topServicos,entradasChart:incomeChart,despesasChart:expenseChart,alertas:alerts
-   };
-   dashboardCache.set(cacheKey,{data:result,time:Date.now()});
-   if(id===requestRef.current)setData(result);
-  }catch(e){
-   if(id!==requestRef.current)return;
-   console.error('Dashboard LM:',e);
-   setError(e.message||'Não foi possível carregar o Dashboard.');
-  }finally{
-   if(id===requestRef.current){setLoading(false);setRefreshing(false)}
-  }
+   const result={saldoGeral,entradas,despesas,saldo,clientes:uniqueClients.size,pedidos:ordersPeriod.length,debitos:debtClients.size,aReceber,previstas,realizadas,diferenca,topClientes,topServicos,entradasChart:incomeChart,despesasChart:expenseChart,alertas:alerts};
+   dashboardCache.set(cacheKey,{data:result,time:Date.now()});if(id===requestRef.current)setData(result);
+  }catch(e){if(id!==requestRef.current)return;console.error('Dashboard LM:',e);setError(e.message||'Não foi possível carregar o Dashboard.')}
+  finally{if(id===requestRef.current){setLoading(false);setRefreshing(false)}}
  },[user?.id,isAdmin,orgId,organizationLoading,filters,cacheKey]);
 
- useEffect(()=>{
-  fetchData();
-  return()=>{requestRef.current++};
- },[fetchData]);
-
+ useEffect(()=>{fetchData();return()=>{requestRef.current++}},[fetchData]);
  useEffect(()=>{
   if(!user?.id||!orgId||organizationLoading)return;
-  const tables=['lm_lanc_servicos','lm_lancamentos_servicos','lm_lanc_despesas','lm_clientes_debito','lm_despesas_previstas','lm_recebimentos','lm_pedidos','lm_dizimos_ofertas'];
+  const tables=['lm_lanc_servicos','lm_lanc_despesas','lm_clientes_debito','lm_despesas_previstas','lm_recebimentos','lm_pedidos','lm_dizimos_ofertas'];
   const channel=supabase.channel('lm_dashboard_'+orgId);
   tables.forEach(table=>channel.on('postgres_changes',{event:'*',schema:'public',table,filter:'organizacao_id=eq.'+orgId},()=>fetchData(true)));
-  channel.subscribe();
-  return()=>{supabase.removeChannel(channel)};
+  channel.subscribe();return()=>{supabase.removeChannel(channel)};
  },[user?.id,orgId,organizationLoading,fetchData]);
 
- const forceRefresh=()=>fetchData(true);
- const alerts=data.alertas||[];
+ const forceRefresh=()=>fetchData(true),alerts=data.alertas||[];
  const percent=data.entradas>0?Math.min(data.despesas/data.entradas*100,100):0;
-
  if(loading||organizationLoading)return <div className="flex min-h-[60vh] flex-col items-center justify-center"><Activity className="mb-3 h-10 w-10 animate-pulse text-[hsl(var(--neon-lanhouse))]"/><p className="text-muted-foreground">Carregando LM Impressões...</p></div>;
  if(error)return <div className="mx-auto max-w-7xl p-4"><NeonCard colorScheme="lanhouse" className="p-8 text-center"><AlertTriangle className="mx-auto mb-3 h-10 w-10 text-destructive"/><p className="font-semibold text-destructive">Erro ao carregar o painel</p><p className="mt-2 text-sm text-muted-foreground">{error}</p><Button onClick={forceRefresh} className="mt-4">Tentar novamente</Button></NeonCard></div>;
 
@@ -216,13 +137,11 @@ export default function DashboardHome(){
     <Button variant="outline" size="icon" onClick={forceRefresh} disabled={refreshing} title="Atualizar dados"><RefreshCw className={`h-4 w-4 ${refreshing?'animate-spin':''}`}/></Button>
    </div>
   </div>
-
   <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.35fr_1fr_1fr]">
    <NeonCard colorScheme="lanhouse" className="p-6"><div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground"><Wallet className="h-4 w-4 text-[hsl(var(--neon-lanhouse))]"/>Saldo Geral</div><div className={`mt-3 text-3xl font-black ${data.saldoGeral>=0?'text-[hsl(var(--neon-lanhouse))]':'text-destructive'}`}>{fmt(data.saldoGeral)}</div><p className="mt-2 text-xs text-muted-foreground">Acumulado histórico</p></NeonCard>
    <KPICard colorScheme="lanhouse" icon={ArrowUp} label="Entradas • Período" value={data.entradas} isCurrency iconColor="lanhouse" className="w-full"/>
    <KPICard colorScheme="lanhouse" icon={ArrowDown} label="Despesas • Período" value={data.despesas} isCurrency iconColor="orange" className="w-full"/>
   </div>
-
   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
    <KPICard colorScheme="lanhouse" icon={TrendingUp} label="Saldo • Período" value={data.saldo} isCurrency iconColor="lanhouse" className="w-full"/>
    <KPICard colorScheme="lanhouse" icon={Users} label="Clientes" value={data.clientes} iconColor="lanhouse" className="w-full"/>
@@ -230,22 +149,18 @@ export default function DashboardHome(){
    <KPICard colorScheme="lanhouse" icon={CreditCard} label="Clientes com Débito" value={data.debitos} iconColor="orange" className="w-full"/>
    <KPICard colorScheme="lanhouse" icon={Wallet} label="Valores a Receber" value={data.aReceber} isCurrency iconColor="lanhouse" className="w-full"/>
   </div>
-
   <NeonCard colorScheme="lanhouse" className="p-5">
    <div className="flex justify-between gap-4"><div><p className="text-xs uppercase tracking-wider text-muted-foreground">Resumo Financeiro</p><h3 className="mt-1 text-lg font-semibold">Composição do período</h3></div><div className="text-right"><p className="text-xs text-muted-foreground">Despesas consomem</p><p className="text-2xl font-black text-[hsl(var(--neon-lanhouse))]">{percent.toFixed(1)}%</p></div></div>
    <div className="mt-5 h-3 overflow-hidden rounded-full bg-border"><div className="h-full rounded-full bg-[hsl(var(--neon-lanhouse))]" style={{width:`${percent}%`}}/></div>
    <div className="mt-3 flex flex-wrap justify-between gap-3 text-xs text-muted-foreground"><span>Entradas <b className="text-foreground">{fmt(data.entradas)}</b></span><span>Despesas <b className="text-foreground">{fmt(data.despesas)}</b></span></div>
   </NeonCard>
-
   <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
    {[{title:'Top 5 Clientes',items:data.topClientes,color:'text-[hsl(var(--neon-lanhouse))]'},{title:'Top 5 Serviços',items:data.topServicos,color:'text-cyan-300'}].map((g,i)=><NeonCard key={g.title} colorScheme="lanhouse" className="p-5"><h3 className="mb-4 text-lg font-semibold">{g.title}</h3>{g.items.length?g.items.map(([name,value],n)=><div key={name} className="mb-4"><div className="mb-1 flex justify-between gap-3 text-sm"><span className="truncate">{String(n+1).padStart(2,'0')} • {name}</span><b className={g.color}>{fmt(value)}</b></div><div className="h-2 overflow-hidden rounded-full bg-border"><div className={`h-full rounded-full ${i?'bg-cyan-300':'bg-[hsl(var(--neon-lanhouse))]'}`} style={{width:`${Math.max(value/(g.items[0][1]||1)*100,8)}%`}}/></div></div>):<p className="py-8 text-center text-sm text-muted-foreground">Nenhum recebimento registrado no período.</p>}</NeonCard>)}
   </div>
-
   <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
    <NeonCard colorScheme="lanhouse" className="h-[340px] p-5"><h3 className="mb-1 text-lg font-semibold">Entradas Mês a Mês</h3><p className="mb-3 text-xs text-muted-foreground">Ano {filters.year} • recebimentos de serviços</p><ResponsiveContainer width="100%" height="82%"><BarChart data={data.entradasChart}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))"/><XAxis dataKey="name" tickLine={false} axisLine={false} fontSize={11}/><YAxis tickLine={false} axisLine={false} fontSize={11}/><Tooltip formatter={fmt}/><Bar dataKey="Entradas" fill="hsl(var(--neon-lanhouse))" radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></NeonCard>
    <NeonCard colorScheme="lanhouse" className="h-[340px] p-5"><h3 className="mb-1 text-lg font-semibold">Despesas Mês a Mês</h3><p className="mb-3 text-xs text-muted-foreground">Ano {filters.year}</p><ResponsiveContainer width="100%" height="82%"><BarChart data={data.despesasChart}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))"/><XAxis dataKey="name" tickLine={false} axisLine={false} fontSize={11}/><YAxis tickLine={false} axisLine={false} fontSize={11}/><Tooltip formatter={fmt}/><Bar dataKey="Despesas" fill="hsl(var(--destructive))" radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></NeonCard>
   </div>
-
   <NeonCard colorScheme="lanhouse" className="p-5">
    <div className="flex items-center gap-2"><Receipt className="h-5 w-5" style={{color:'hsl(var(--neon-lanhouse))'}}/><h3 className="text-lg font-semibold">Despesas Previstas x Realizadas</h3></div>
    <p className="mt-1 text-xs text-muted-foreground">Inclui despesas previstas e imprevistas efetivamente lançadas.</p>
@@ -255,7 +170,6 @@ export default function DashboardHome(){
     <div><p className="text-xs text-muted-foreground">Diferença</p><p className={`mt-1 text-xl font-bold ${data.diferenca>0?'text-green-400':data.diferenca<0?'text-red-400':'text-foreground'}`}>{fmt(Math.abs(data.diferenca))} {data.diferenca>0?'economizados':data.diferenca<0?'acima do previsto':'sem diferença'}</p></div>
    </div>
   </NeonCard>
-
   <NeonCard colorScheme="lanhouse" className="p-5"><h3 className="mb-4 text-lg font-semibold">Atenção do LM Impressões</h3>{alerts.map((a,i)=><div key={i} className="mb-3 flex gap-3 rounded-xl border border-orange-400/15 bg-orange-400/5 p-4"><a.icon className="mt-0.5 h-5 w-5 shrink-0 text-orange-300"/><div><p className="font-semibold">{a.title}</p><p className="mt-1 text-xs text-muted-foreground">{a.description}</p></div></div>)}</NeonCard>
  </div>;
 }
