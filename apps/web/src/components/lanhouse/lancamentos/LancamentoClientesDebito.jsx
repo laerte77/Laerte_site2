@@ -12,13 +12,12 @@ import{ScrollArea}from'@/components/ui/scroll-area';
 import{Badge}from'@/components/ui/badge';
 import{Dialog,DialogContent,DialogHeader,DialogTitle,DialogFooter}from'@/components/ui/dialog';
 import{AlertDialog,AlertDialogAction,AlertDialogCancel,AlertDialogContent,AlertDialogDescription,AlertDialogFooter,AlertDialogHeader,AlertDialogTitle}from'@/components/ui/alert-dialog';
-import{supabase}from'@/lib/customSupabaseClient';
+import supabase from'@/lib/customSupabaseClient';
 import{useAuth}from'@/contexts/SupabaseAuthContext';
 import{getAccessibleDataQuery}from'@/lib/dataAccessUtils';
 import{useToast}from'@/components/ui/use-toast';
 
-const C='hsl(var(--neon-lanhouse))';
-const PAGE_SIZE=500;
+const C='hsl(var(--neon-lanhouse))',PAGE_SIZE=500;
 const BRL=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 const meses=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const hoje=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo'}).format(new Date());
@@ -72,9 +71,7 @@ export default function LancamentoClientesDebito(){
    const manuais=a.map(x=>({...x,origem:'debito',origem_id:x.id,nome_cliente:x.cliente,nome_servico:x.servico}));
    const lancamentos=b.map(x=>({...x,origem:'servico',origem_id:x.id,nome_cliente:x.lm_clientes?.nome||x.cliente,nome_servico:x.lm_servicos?.servico||'Serviço'}));
    setItems([...manuais,...lancamentos]);
-   setRecebimentos(c);
-   setClientes(d);
-   setServicos(e);
+   setRecebimentos(c);setClientes(d);setServicos(e);
   }catch(e){
    if(requestId!==requestRef.current)return;
    console.error('[Clientes com Débito]',e);
@@ -152,7 +149,7 @@ export default function LancamentoClientesDebito(){
   }
   const valor=Number(String(payment.valor).replace(',','.'));
   if(!payment.data||!Number.isFinite(valor)||valor<=0||!payment.forma_pagamento){
-   toast({title:'Dados inválidos',description:'Informe data, valor e forma de pagamento.',variant:'destructive');return;
+   toast({title:'Dados inválidos',description:'Informe data, valor e forma de pagamento.',variant:'destructive'});return;
   }
   if(valor>saldo(current)+0.009){
    toast({title:'Valor acima do saldo',description:`O saldo restante é ${BRL.format(saldo(current))}.`,variant:'destructive'});return;
