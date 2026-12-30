@@ -51,7 +51,7 @@ export default function DashboardHome(){
     servRes,despRes,cliRes,pedRes,debRes,prevRes,
     allServRes,allDespRes,allDizimosRes,dizimosPeriodoRes,despAnoRes,recRes
    ]=await Promise.all([
-    fetchAll(orgQuery('lm_lanc_servicos','id,data,valor,status_financeiro,cliente,cliente_id,lm_servicos(servico)').gte('data',start).lte('data',end)),
+    fetchAll(orgQuery('lm_lanc_servicos','id,data,valor,status_financeiro,cliente,cliente_id,lm_clientes(nome),lm_servicos(servico)').gte('data',start).lte('data',end).in('status_financeiro',['DEVENDO','PARCIAL'])),
     fetchAll(orgQuery('lm_lanc_despesas','data,valor').gte('data',start).lte('data',end)),
     fetchAll(orgQuery('lm_clientes','id')),
     fetchAll(orgQuery('lm_pedidos','data_pedido,status').gte('data_pedido',start).lte('data_pedido',end)),
@@ -82,15 +82,21 @@ export default function DashboardHome(){
 
    // PAGO sem recebimento vinculado permanece quitado por compatibilidade histórica.
    const pagosAntigos=(allServRes.data||[]).filter(s=>s.status_financeiro==='PAGO'&&!recebidoServico.has(s.id));
-   const pendenteServicos=serv.reduce((total,s)=>{
-    if(s.status_financeiro==='PAGO'&&!recebidoServico.has(s.id))return total;
-    return total+Math.max(0,Number(s.valor||0)-(recebidoServico.get(s.id)||0));
-   },0);
+   const pendenteServicos=serv.reduce((total,s)=>total+Math.max(0,Number(s.valor||0)-(recebidoServico.get(s.id)||0)),0);
    const pendenteDebitos=debitosPeriodo.reduce((total,d)=>total+Math.max(0,Number(d.valor||0)-(recebidoDebito.get(d.id)||0)),0);
    const aReceber=pendenteServicos+pendenteDebitos;
-   const clientesComDebito=new Set(debitosPeriodo.filter(d=>Number(d.valor||0)-(recebidoDebito.get(d.id)||0)>0.009).map(d=>d.cliente));
+
+   const clientesComDebito=new Set(
+    debitosPeriodo
+     .filter(d=>Number(d.valor||0)-(recebidoDebito.get(d.id)||0)>0.009)
+     .map(d=>String(d.cliente||'').trim().toLocaleUpperCase('pt-BR'))
+     .filter(Boolean)
+   );
    serv.forEach(s=>{
-    if(Number(s.valor||0)-(recebidoServico.get(s.id)||0)>0.009)clientesComDebito.add(s.cliente||s.cliente_id||s.id);
+    if(Number(s.valor||0)-(recebidoServico.get(s.id)||0)>0.009){
+     const nome=s.lm_clientes?.nome||s.cliente||s.cliente_id;
+     if(nome)clientesComDebito.add(String(nome).trim().toLocaleUpperCase('pt-BR'));
+    }
    });
 
    const recebimentosPeriodo=recebimentos.filter(r=>r.data>=start&&r.data<=end);
@@ -103,7 +109,7 @@ export default function DashboardHome(){
 
    const clientesMap={},servicosMap={};
    serv.forEach(i=>{
-    const cliente=i.cliente||'Outros',servico=i.lm_servicos?.servico||'Outros';
+    const cliente=i.lm_clientes?.nome||i.cliente||'Outros',servico=i.lm_servicos?.servico||'Outros';
     clientesMap[cliente]=(clientesMap[cliente]||0)+Number(i.valor||0);
     servicosMap[servico]=(servicosMap[servico]||0)+Number(i.valor||0);
    });
