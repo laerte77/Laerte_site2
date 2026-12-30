@@ -43,6 +43,7 @@ const custoTotal=(q,u)=>Math.round((Number(q)||0)*(Number(u)||0)*100)/100;
 
 export default function LancamentoServicos(){
  const{user,isAdmin,activeOrganization,organizationLoading}=useAuth();
+ const organizationId=activeOrganization?.id||null;
  const{toast}=useToast(),{isOnline,checkPending}=useOnlineStatus();
  const now=currentSP();
  const[searchTerm,setSearchTerm]=useState('');
@@ -56,10 +57,8 @@ export default function LancamentoServicos(){
  const{stockData,isLoading:isStockLoading,lastUpdate}=useEstoqueCalculation();
  const initial={data:todaySP(),servico_id:'',cliente_id:'',valor:'',status_financeiro:'PAGO',forma_pagamento:''};
  const[formData,setFormData]=useState(initial);
-
  const folhasText=useCallback(v=>!Array.isArray(v)||!v.length?'-':v.filter(x=>!x.e_rascunho&&x.tipo_folha&&x.quantidade).map(x=>`${x.tipo_folha} - ${x.quantidade} un`).join(', ')||'-',[]);
  const filtered=useMemo(()=>!searchTerm.trim()?servicosLancados:servicosLancados.filter(i=>(i.lm_servicos?.servico||'').toLowerCase().includes(searchTerm.toLowerCase())||(i.lm_clientes?.nome||i.cliente||'').toLowerCase().includes(searchTerm.toLowerCase())),[searchTerm,servicosLancados]);
-
  const[recebimentosState,setRecebimentosState]=useState({totals:{},loading:true,error:null});
 
  useEffect(()=>{
@@ -67,17 +66,14 @@ export default function LancamentoServicos(){
   const carregar=async()=>{
    if(organizationLoading)return;
    const ids=filtered.map(x=>x.id).filter(Boolean);
-   if(!user?.id||!activeOrganization?.id||!ids.length){
-    setRecebimentosState({totals:{},loading:false,error:null});return;
-   }
+   if(!user?.id||!organizationId||!ids.length){setRecebimentosState({totals:{},loading:false,error:null});return}
    setRecebimentosState({totals:{},loading:true,error:null});
    try{
     const totals={};
     for(let i=0;i<ids.length;i+=100){
      const batch=ids.slice(i,i+100);let from=0;
      while(true){
-      const{data,error}=await getAccessibleDataQuery(user.id,isAdmin,'lm_recebimentos','id,lanc_servico_id,valor',activeOrganization.id)
-       .in('lanc_servico_id',batch).order('id',{ascending:true}).range(from,from+999);
+      const{data,error}=await getAccessibleDataQuery(user.id,isAdmin,'lm_recebimentos','id,lanc_servico_id,valor',organizationId).in('lanc_servico_id',batch).order('id',{ascending:true}).range(from,from+999);
       if(error)throw error;
       (data||[]).forEach(r=>totals[r.lanc_servico_id]=(totals[r.lanc_servico_id]||0)+Number(r.valor||0));
       if(!data||data.length<1000)break;
@@ -92,7 +88,7 @@ export default function LancamentoServicos(){
   };
   carregar();
   return()=>{active=false};
- },[user?.id,isAdmin,activeOrganization?.id,organizationLoading,filtered]);
+ },[user?.id,isAdmin,organizationId,organizationLoading,filtered]);
 
  const resumo=useMemo(()=>{
   let recebido=0,aReceber=0;
@@ -103,18 +99,15 @@ export default function LancamentoServicos(){
    const pago=tem?Math.min(total,valor):item.status_financeiro==='PAGO'?valor:0;
    recebido+=pago;aReceber+=Math.max(0,valor-pago);
   });
-  return{
-   registros:filtered.length,recebido,aReceber,
-   clientes:new Set(filtered.map(x=>x.cliente_id||x.cliente).filter(Boolean)).size,
-   comFolhas:filtered.filter(x=>Array.isArray(x.folhas_gastas)&&x.folhas_gastas.some(f=>!f.e_rascunho&&f.tipo_folha&&Number(f.quantidade)>0)).length
-  };
+  return{registros:filtered.length,recebido,aReceber,clientes:new Set(filtered.map(x=>x.cliente_id||x.cliente).filter(Boolean)).size,comFolhas:filtered.filter(x=>Array.isArray(x.folhas_gastas)&&x.folhas_gastas.some(f=>!f.e_rascunho&&f.tipo_folha&&Number(f.quantidade)>0)).length};
  },[filtered,recebimentosState]);
 
- const resumoIndisponivel=organizationLoading||recebimentosState.loading||!!recebimentosState.error;
+ const resumoIndisponivel=organizationLoading||!organizationId||recebimentosState.loading||!!recebimentosState.error;
  const selectedServico=servicosOpcoes.find(s=>s.id===formData.servico_id);
  const estoqueAtual=Object.fromEntries(Object.entries(stockData).map(([k,v])=>[k,v.estoqueAtual]));
 
  const openDialog=item=>{
+  if(organizationLoading||!organizationId){toast({title:'Organização não disponível',description:'Aguarde o carregamento ou selecione uma organização.',variant:'destructive'});return}
   if(item){
    const cid=item.cliente_id||clientesOpcoes.find(c=>c.nome===item.cliente)?.id||'';
    const folhas=Array.isArray(item.folhas_gastas)?JSON.parse(JSON.stringify(item.folhas_gastas)):[];
@@ -131,10 +124,7 @@ export default function LancamentoServicos(){
   if(saving)return;
   setAddOpen(false);setEditingId(null);setFormData({...initial,data:todaySP()});setFolhasConsumo([]);setOriginalFolhas([]);
  };
-
- const resetAfterSave=()=>{
-  setEditingId(null);setFormData({...initial,data:todaySP()});setFolhasConsumo([]);setOriginalFolhas([]);
- };
+ const resetAfterSave=()=>{setEditingId(null);setFormData({...initial,data:todaySP()});setFolhasConsumo([]);setOriginalFolhas([])};
 
  const validate=()=>{
   if(!selectedServico?.usa_folha)return{ok:true};
@@ -148,17 +138,18 @@ export default function LancamentoServicos(){
 
  const prepararCustosFolhas=async(lista,originais=[],emEdicao=false,dataServico=todaySP())=>{
   const filasOriginais=new Map(),pendentes=new Set(),tiposCache=new Map();
+  if(!user?.id||!organizationId)throw new Error('Organização não disponível para consultar os custos dos materiais.');
   if(emEdicao)(originais||[]).forEach(f=>{
    if(!f?.tipo_folha||f.e_rascunho||Number(f.quantidade)<=0)return;
    const k=normalizar(f.tipo_folha);
    if(!filasOriginais.has(k))filasOriginais.set(k,[]);
    filasOriginais.get(k).push(f);
   });
-  const tiposRes=await supabase.from('lm_tipos_folha').select('tipo_folha,preco,is_special,insumo_id').eq('user_id',user.id);
+  const tiposRes=await getAccessibleDataQuery(user.id,isAdmin,'lm_tipos_folha','tipo_folha,preco,is_special,insumo_id',organizationId);
+  if(tiposRes.error)throw tiposRes.error;
   (tiposRes.data||[]).forEach(t=>tiposCache.set(normalizar(t.tipo_folha),t));
-  if(tiposRes.error)console.error('Erro ao consultar tipos de folha:',tiposRes.error);
   const resolverCusto=async nome=>{
-   try{return await resolverCustoUnitarioMaterial({supabase,userId:user.id,tipoFolha:nome,dataReferencia:dataServico,tipoCadastro:tiposCache.get(normalizar(nome))})}
+   try{return await resolverCustoUnitarioMaterial({supabase,userId:user.id,organizationId,tipoFolha:nome,dataReferencia:dataServico,tipoCadastro:tiposCache.get(normalizar(nome))})}
    catch(e){console.error(`Erro ao buscar custo de ${nome}:`,e);return{ok:false,unitario:0,origem:'pendente',estimado:false,pendente:true,dataCompra:null}}
   };
   const folhas=await Promise.all((lista||[]).map(async f=>{
@@ -168,45 +159,36 @@ export default function LancamentoServicos(){
     const unitario=Number(original.custo_unitario);
     return{...f,custo_automatico:true,custo_pendente:false,custo_unitario:unitario,custo_total:custoTotal(f.quantidade,unitario),custo_origem:original.custo_origem||'historico',custo_estimado:original.custo_estimado===true,custo_data_compra:original.custo_data_compra||null};
    }
-   if(original&&!original.custo_pendente){
-    pendentes.add(f.tipo_folha);
-    return{...f,custo_automatico:false,custo_pendente:true,custo_origem:'pendente',custo_estimado:false};
-   }
+   if(original&&!original.custo_pendente){pendentes.add(f.tipo_folha);return{...f,custo_automatico:false,custo_pendente:true,custo_origem:'pendente',custo_estimado:false}}
    const custo=await resolverCusto(f.tipo_folha);
-   if(!custo.ok){
-    pendentes.add(f.tipo_folha);
-    return{...f,custo_automatico:false,custo_pendente:true,custo_origem:'pendente',custo_estimado:false};
-   }
+   if(!custo.ok){pendentes.add(f.tipo_folha);return{...f,custo_automatico:false,custo_pendente:true,custo_origem:'pendente',custo_estimado:false}}
    return{...f,custo_automatico:true,custo_pendente:false,custo_unitario:custo.unitario,custo_total:custoTotal(f.quantidade,custo.unitario),custo_origem:custo.origem,custo_estimado:custo.estimado,custo_data_compra:custo.dataCompra||null};
   }));
   return{folhas,semCusto:[...pendentes]};
  };
 
  const save=async e=>{
-  e?.preventDefault?.();if(saving)return;
-  if(!user){toast({title:'Sessão inválida',description:'Entre novamente no sistema.',variant:'destructive'});return}
+  e?.preventDefault?.();
+  if(saving)return;
+  if(organizationLoading||!organizationId){toast({title:'Organização não selecionada',description:'Aguarde o carregamento ou selecione uma organização antes de salvar.',variant:'destructive'});return}
+  if(!user?.id){toast({title:'Sessão inválida',description:'Entre novamente no sistema.',variant:'destructive'});return}
   const valorNumerico=moneyNumber(formData.valor);
-  if(!formData.data||!formData.servico_id||!formData.cliente_id||!formData.valor||!formData.status_financeiro){
-   toast({title:'Atenção',description:'Preencha todos os campos obrigatórios.',variant:'destructive'});return;
-  }
-  if(formData.status_financeiro==='PAGO'&&!formData.forma_pagamento){
-   toast({title:'Forma de pagamento obrigatória',description:'Selecione a forma de pagamento para um serviço pago.',variant:'destructive'});return;
-  }
-  if(!Number.isFinite(valorNumerico)||valorNumerico<=0){
-   toast({title:'Valor inválido',description:'Informe um valor maior que zero.',variant:'destructive'});return;
-  }
+  if(!formData.data||!formData.servico_id||!formData.cliente_id||!formData.valor||!formData.status_financeiro){toast({title:'Atenção',description:'Preencha todos os campos obrigatórios.',variant:'destructive'});return}
+  if(formData.status_financeiro==='PAGO'&&!formData.forma_pagamento){toast({title:'Forma de pagamento obrigatória',description:'Selecione a forma de pagamento para um serviço pago.',variant:'destructive'});return}
+  if(!Number.isFinite(valorNumerico)||valorNumerico<=0){toast({title:'Valor inválido',description:'Informe um valor maior que zero.',variant:'destructive'});return}
   const v=validate();
   if(!v.ok){toast({title:'Atenção',description:v.msg,variant:'destructive'});return}
   setSaving(true);
+
   try{
    let registrarRecebimentoNaEdicao=false,recebimentoParaSincronizar=null;
    if(editingId&&isOnline){
-    const{data:recebidos,error:recError}=await supabase.from('lm_recebimentos').select('*').eq('lanc_servico_id',editingId).eq('user_id',user.id);
+    const{data:recebidos,error:recError}=await getAccessibleDataQuery(user.id,isAdmin,'lm_recebimentos','*',organizationId).eq('lanc_servico_id',editingId);
     if(recError)throw recError;
     const listaRecebimentos=recebidos||[];
     const totalRecebido=listaRecebimentos.reduce((s,r)=>s+Number(r.valor||0),0);
     const servicoAtual=servicosLancados.find(x=>x.id===editingId);
-    if(!servicoAtual)throw new Error('Não foi possível localizar o serviço para edição. Atualize a página e tente novamente.');
+    if(!servicoAtual||servicoAtual.organizacao_id!==organizationId)throw new Error('O serviço não pertence à organização ativa ou não está mais disponível.');
     if(servicoAtual.status_financeiro!=='PAGO'&&formData.status_financeiro==='PAGO'&&totalRecebido===0)registrarRecebimentoNaEdicao=true;
     if(listaRecebimentos.length===1){
      const r=listaRecebimentos[0];
@@ -219,6 +201,7 @@ export default function LancamentoServicos(){
 
    const usaFolhas=!!selectedServico?.usa_folha;
    let folhasParaSalvar=usaFolhas&&folhasConsumo.length?folhasConsumo:null,custosPendentes=[];
+
    if(usaFolhas&&folhasConsumo.length){
     if(isOnline){
      const resultado=await prepararCustosFolhas(folhasConsumo,originalFolhas,!!editingId,formData.data);
@@ -235,11 +218,10 @@ export default function LancamentoServicos(){
    }
 
    const payload={
-    user_id:user.id,data:formData.data,servico_id:formData.servico_id,cliente_id:formData.cliente_id,
+    user_id:user.id,organizacao_id:organizationId,data:formData.data,servico_id:formData.servico_id,cliente_id:formData.cliente_id,
     cliente:clientesOpcoes.find(c=>c.id===formData.cliente_id)?.nome||null,
     valor:valorNumerico,status_financeiro:formData.status_financeiro,
-    forma_pagamento:formData.status_financeiro==='PAGO'?formData.forma_pagamento:null,
-    folhas_gastas:folhasParaSalvar
+    forma_pagamento:formData.status_financeiro==='PAGO'?formData.forma_pagamento:null,folhas_gastas:folhasParaSalvar
    };
 
    if(!isOnline&&!editingId){
@@ -247,41 +229,44 @@ export default function LancamentoServicos(){
     toast({title:'Serviço salvo localmente',description: custosPendentes.length?`Custo pendente para: ${custosPendentes.join(', ')}.`:'Serviço guardado no dispositivo para sincronização.'});
     checkPending();
    }else{
-    if(!isOnline){
-     toast({title:'Offline',description:'Edição offline não permitida.',variant:'destructive'});return;
-    }
+    if(!isOnline){toast({title:'Offline',description:'Edição offline não permitida.',variant:'destructive'});return}
+
     if(editingId){
      const servicoAnterior=servicosLancados.find(x=>x.id===editingId);
-     const{error}=await supabase.from('lm_lanc_servicos').update(payload).eq('id',editingId).eq('user_id',user.id);
+     if(!servicoAnterior||servicoAnterior.organizacao_id!==organizationId)throw new Error('Serviço não localizado na organização ativa.');
+     const{error}=await supabase.from('lm_lanc_servicos').update(payload).eq('id',editingId).eq('user_id',user.id).eq('organizacao_id',organizationId);
      if(error)throw error;
+
      try{
       if(recebimentoParaSincronizar){
-       const{error:recUpdateError}=await supabase.from('lm_recebimentos').update({data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento}).eq('id',recebimentoParaSincronizar.id).eq('user_id',user.id);
+       const{error:recUpdateError}=await supabase.from('lm_recebimentos').update({data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento}).eq('id',recebimentoParaSincronizar.id).eq('user_id',user.id).eq('organizacao_id',organizationId);
        if(recUpdateError)throw recUpdateError;
       }
       if(registrarRecebimentoNaEdicao){
-       const{error:recInsertError}=await supabase.from('lm_recebimentos').insert({user_id:user.id,lanc_servico_id:editingId,data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento});
+       const{error:recInsertError}=await supabase.from('lm_recebimentos').insert({user_id:user.id,organizacao_id:organizationId,lanc_servico_id:editingId,data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento});
        if(recInsertError)throw recInsertError;
       }
      }catch(recError){
-      await supabase.from('lm_lanc_servicos').update({
-       data:servicoAnterior.data,servico_id:servicoAnterior.servico_id,cliente_id:servicoAnterior.cliente_id,
-       cliente:servicoAnterior.cliente,valor:servicoAnterior.valor,status_financeiro:servicoAnterior.status_financeiro,
-       forma_pagamento:servicoAnterior.forma_pagamento,folhas_gastas:servicoAnterior.folhas_gastas
-      }).eq('id',editingId).eq('user_id',user.id);
+      const{error:rollbackError}=await supabase.from('lm_lanc_servicos').update({
+       data:servicoAnterior.data,servico_id:servicoAnterior.servico_id,cliente_id:servicoAnterior.cliente_id,cliente:servicoAnterior.cliente,
+       valor:servicoAnterior.valor,status_financeiro:servicoAnterior.status_financeiro,forma_pagamento:servicoAnterior.forma_pagamento,folhas_gastas:servicoAnterior.folhas_gastas
+      }).eq('id',editingId).eq('user_id',user.id).eq('organizacao_id',organizationId);
+      if(rollbackError)console.error('Falha ao restaurar serviço:',rollbackError);
       throw recError;
      }
     }else{
      const{data:novoServico,error}=await supabase.from('lm_lanc_servicos').insert(payload).select('id').single();
      if(error)throw error;
      if(formData.status_financeiro==='PAGO'){
-      const{error:recError}=await supabase.from('lm_recebimentos').insert({user_id:user.id,lanc_servico_id:novoServico.id,data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento});
+      const{error:recError}=await supabase.from('lm_recebimentos').insert({user_id:user.id,organizacao_id:organizationId,lanc_servico_id:novoServico.id,data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento});
       if(recError){
-       await supabase.from('lm_lanc_servicos').delete().eq('id',novoServico.id).eq('user_id',user.id);
+       const{error:rollbackError}=await supabase.from('lm_lanc_servicos').delete().eq('id',novoServico.id).eq('user_id',user.id).eq('organizacao_id',organizationId);
+       if(rollbackError)console.error('Falha ao remover serviço após erro no recebimento:',rollbackError);
        throw recError;
       }
      }
     }
+
     toast(custosPendentes.length
      ?{title:'Serviço registrado com custo pendente',description:`Confira o cadastro ou as compras destas folhas: ${custosPendentes.join(', ')}.`,variant:'destructive'}
      :{title:'Sucesso',description:editingId?'Serviço atualizado.':'Serviço registrado.'});
@@ -296,16 +281,16 @@ export default function LancamentoServicos(){
 
  const remove=async id=>{
   if(!isOnline){toast({title:'Offline',description:'Exclusão offline não permitida.',variant:'destructive'});return}
-  if(!user?.id){toast({title:'Sessão inválida',description:'Entre novamente no sistema.',variant:'destructive'});return}
+  if(!user?.id||!organizationId||organizationLoading){toast({title:'Organização não disponível',description:'Não foi possível confirmar a organização ativa.',variant:'destructive'});return}
   try{
-   const{data:recebimentos,error:consultaError}=await supabase.from('lm_recebimentos').select('*').eq('lanc_servico_id',id).eq('user_id',user.id);
+   const{data:recebimentos,error:consultaError}=await getAccessibleDataQuery(user.id,isAdmin,'lm_recebimentos','*',organizationId).eq('lanc_servico_id',id);
    if(consultaError)throw consultaError;
    const vinculados=recebimentos||[];
    if(vinculados.length){
-    const{error}=await supabase.from('lm_recebimentos').delete().eq('lanc_servico_id',id).eq('user_id',user.id);
+    const{error}=await supabase.from('lm_recebimentos').delete().eq('lanc_servico_id',id).eq('user_id',user.id).eq('organizacao_id',organizationId);
     if(error)throw error;
    }
-   const{error:exclusaoServicoError}=await supabase.from('lm_lanc_servicos').delete().eq('id',id).eq('user_id',user.id);
+   const{error:exclusaoServicoError}=await supabase.from('lm_lanc_servicos').delete().eq('id',id).eq('user_id',user.id).eq('organizacao_id',organizationId);
    if(exclusaoServicoError){
     if(vinculados.length){
      const{error:restauracaoError}=await supabase.from('lm_recebimentos').insert(vinculados);
@@ -342,7 +327,7 @@ export default function LancamentoServicos(){
     <div className="flex flex-wrap gap-2">
      <Button variant="outline" onClick={()=>setStockOpen(true)}><PackageSearch className="mr-2 h-4 w-4"/>Estoque</Button>
      <Button variant="outline" onClick={()=>setExportOpen(true)}><Download className="mr-2 h-4 w-4"/>Exportar</Button>
-     <Button onClick={()=>openDialog()} className="text-white" style={{background:CYAN}}><Plus className="mr-2 h-4 w-4"/>Novo Serviço</Button>
+     <Button onClick={()=>openDialog()} disabled={organizationLoading||!organizationId} className="text-white" style={{background:CYAN}}><Plus className="mr-2 h-4 w-4"/>Novo Serviço</Button>
     </div>
    </div>
 
@@ -394,7 +379,7 @@ export default function LancamentoServicos(){
    <ModalLancamentoPadrao open={addOpen} onClose={closeDialog} title={editingId?'Editar Serviço':'Novo Serviço'} description={editingId?'Atualize os dados do serviço.':'Registre um novo serviço prestado.'} icon={Receipt} theme="cyan" footer={
     <>
      <Button type="button" variant="outline" onClick={closeDialog} disabled={saving} className="h-11 rounded-xl border-border px-5">Cancelar</Button>
-     <Button type="button" onClick={save} disabled={saving} className="h-11 rounded-xl px-6 font-semibold text-white" style={{background:CYAN}}>{saving?<><Loader2 className="mr-2 h-4 w-4 animate-spin"/>Salvando...</>:editingId?'Atualizar':'Salvar'}</Button>
+     <Button type="button" onClick={save} disabled={saving||organizationLoading||!organizationId} className="h-11 rounded-xl px-6 font-semibold text-white" style={{background:CYAN}}>{saving?<><Loader2 className="mr-2 h-4 w-4 animate-spin"/>Salvando...</>:editingId?'Atualizar':'Salvar'}</Button>
     </>
    }>
     <form id="form-servico" onSubmit={save} noValidate className="max-h-[calc(100vh-300px)] space-y-5 overflow-y-auto overflow-x-hidden pr-1">
@@ -402,7 +387,6 @@ export default function LancamentoServicos(){
       <div className="space-y-2"><Label>Data *</Label><Input type="date" value={formData.data} onChange={e=>setFormData(p=>({...p,data:e.target.value}))} required disabled={saving} className="h-11 rounded-xl bg-input"/></div>
       <div className="space-y-2"><Label>Valor (R$) *</Label><Input type="text" inputMode="numeric" autoComplete="off" value={formData.valor} onChange={e=>setFormData(p=>({...p,valor:moneyInput(e.target.value)}))} required disabled={saving} placeholder="R$ 0,00" className="h-11 rounded-xl bg-input tabular-nums"/></div>
      </div>
-
      <div className="space-y-2">
       <Label>Tipo do Serviço *</Label>
       <Select value={formData.servico_id} onValueChange={v=>setFormData(p=>({...p,servico_id:v}))} disabled={saving}>
@@ -411,7 +395,6 @@ export default function LancamentoServicos(){
       </Select>
       {selectedServico?.usa_folha&&<Alert className="border-cyan-500/30 bg-cyan-500/10"><AlertTriangle className="h-4 w-4"/><AlertDescription>As folhas utilizadas serão registradas junto ao serviço. A falta de estoque não impede o lançamento.</AlertDescription></Alert>}
      </div>
-
      <div className="space-y-2">
       <Label>Cliente *</Label>
       <Select value={formData.cliente_id} onValueChange={v=>setFormData(p=>({...p,cliente_id:v}))} disabled={saving}>
@@ -419,11 +402,8 @@ export default function LancamentoServicos(){
        <SelectContent><ScrollArea className="h-48">{clientesOpcoes.map(c=><SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</ScrollArea></SelectContent>
       </Select>
      </div>
-
      <div className="space-y-2"><Label>Status do pagamento *</Label><Select value={formData.status_financeiro} onValueChange={v=>setFormData(p=>({...p,status_financeiro:v,forma_pagamento:v==='DEVENDO'?'':p.forma_pagamento}))} disabled={saving}><SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue placeholder="Selecione o status"/></SelectTrigger><SelectContent><SelectItem value="PAGO">Pago</SelectItem><SelectItem value="DEVENDO">Devendo</SelectItem></SelectContent></Select></div>
-
      {formData.status_financeiro==='PAGO'&&<div className="space-y-2"><Label>Forma de Pagamento *</Label><Select value={formData.forma_pagamento} onValueChange={v=>setFormData(p=>({...p,forma_pagamento:v}))} disabled={saving}><SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue placeholder="Selecione o pagamento"/></SelectTrigger><SelectContent>{['Dinheiro','PIX','Cartão de Crédito','Cartão de Débito'].map(x=><SelectItem key={x} value={x}>{x}</SelectItem>)}</SelectContent></Select></div>}
-
      {selectedServico?.usa_folha&&<div className="space-y-2 border-t border-border pt-4"><FolhasTable folhas={folhasConsumo} setFolhas={setFolhasConsumo} tiposFolha={tiposFolha} estoqueAtual={estoqueAtual} disabled={saving}/></div>}
     </form>
    </ModalLancamentoPadrao>
@@ -477,3 +457,4 @@ export default function LancamentoServicos(){
   </motion.div>
  );
 }
+
