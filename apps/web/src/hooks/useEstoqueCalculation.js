@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/customSupabaseClient';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
+import { getAccessibleDataQuery } from '@/lib/dataAccessUtils';
 
 const norm = v =>
   String(v || '')
@@ -10,7 +11,14 @@ const norm = v =>
     .toUpperCase();
 
 export function useEstoqueCalculation() {
-  const { user } = useAuth();
+  const {
+    user,
+    isAdmin,
+    activeOrganization,
+    organizationLoading
+  } = useAuth();
+
+  const organizationId = activeOrganization?.id || null;
 
   const [stockData, setStockData] = useState({});
   const [loading, setLoading] = useState(true);
@@ -19,10 +27,18 @@ export function useEstoqueCalculation() {
   const [lastMovement, setLastMovement] = useState(null);
 
   const mounted = useRef(false);
+  const requestIdRef = useRef(0);
 
   const fetchAllData = useCallback(async () => {
-    if (!user) {
+    const requestId = ++requestIdRef.current;
+
+    if (organizationLoading) return;
+
+    if (!user?.id || !organizationId) {
       setStockData({});
+      setError(null);
+      setLastUpdate(null);
+      setLastMovement(null);
       setLoading(false);
       return;
     }
@@ -41,48 +57,72 @@ export function useEstoqueCalculation() {
         compraItensResult,
         recebimentosResult
       ] = await Promise.all([
-        supabase
-          .from('lm_lanc_despesas')
-          .select('data,tipo_lancamento,tipo_folha,quantidade,insumo_id')
-          .eq('user_id', user.id)
+        getAccessibleDataQuery(
+          user.id,
+          isAdmin,
+          'lm_lanc_despesas',
+          'data,tipo_lancamento,tipo_folha,quantidade,insumo_id',
+          organizationId
+        )
           .eq('tipo_lancamento', 'Estoque')
           .not('quantidade', 'is', null),
 
-        supabase
-          .from('lm_lanc_servicos')
-          .select('data,folhas_gastas')
-          .eq('user_id', user.id)
+        getAccessibleDataQuery(
+          user.id,
+          isAdmin,
+          'lm_lanc_servicos',
+          'data,folhas_gastas',
+          organizationId
+        )
           .not('folhas_gastas', 'is', null),
 
-        supabase
-          .from('lm_lanc_custos')
-          .select('data_lancamento,tipo_folha,tipo,quantidade')
-          .eq('user_id', user.id),
+        getAccessibleDataQuery(
+          user.id,
+          isAdmin,
+          'lm_lanc_custos',
+          'data_lancamento,tipo_folha,tipo,quantidade',
+          organizationId
+        ),
 
-        supabase
-          .from('lm_insumos')
-          .select('id,nome,unidade,estoque_minimo,ativo')
-          .eq('user_id', user.id),
+        getAccessibleDataQuery(
+          user.id,
+          isAdmin,
+          'lm_insumos',
+          'id,nome,unidade,estoque_minimo,ativo',
+          organizationId
+        ),
 
-        supabase
-          .from('lm_tipos_folha')
-          .select('tipo_folha,insumo_id')
-          .eq('user_id', user.id),
+        getAccessibleDataQuery(
+          user.id,
+          isAdmin,
+          'lm_tipos_folha',
+          'tipo_folha,insumo_id',
+          organizationId
+        ),
 
-        supabase
-          .from('lm_folhas')
-          .select('data,insumo_id,tipo_folha,tipo_movimento,quantidade')
-          .eq('user_id', user.id),
+        getAccessibleDataQuery(
+          user.id,
+          isAdmin,
+          'lm_folhas',
+          'data,insumo_id,tipo_folha,tipo_movimento,quantidade',
+          organizationId
+        ),
 
-        supabase
-          .from('lm_compras_itens')
-          .select('id,insumo_id')
-          .eq('user_id', user.id),
+        getAccessibleDataQuery(
+          user.id,
+          isAdmin,
+          'lm_compras_itens',
+          'id,insumo_id',
+          organizationId
+        ),
 
-        supabase
-          .from('lm_compras_recebimentos')
-          .select('compra_item_id,quantidade_recebida,data_recebimento')
-          .eq('user_id', user.id)
+        getAccessibleDataQuery(
+          user.id,
+          isAdmin,
+          'lm_compras_recebimentos',
+          'compra_item_id,quantidade_recebida,data_recebimento',
+          organizationId
+        )
       ]);
 
       const results = [
@@ -99,6 +139,13 @@ export function useEstoqueCalculation() {
       for (const result of results) {
         if (result.error) throw result.error;
       }
+
+      // Impede que uma resposta de uma organização anterior
+      // sobrescreva os dados da organização atualmente selecionada.
+      if (
+        !mounted.current ||
+        requestId !== requestIdRef.current
+      ) return;
 
       const despesas = d.data || [];
       const servicos = s.data || [];
@@ -397,42 +444,78 @@ export function useEstoqueCalculation() {
         output[key] = item;
       });
 
-      if (!mounted.current) return;
+      if (
+        !mounted.current ||
+        requestId !== requestIdRef.current
+      ) return;
 
       setStockData(output);
       setLastUpdate(new Date());
       setLastMovement(latest);
 
     } catch (e) {
+      if (
+        !mounted.current ||
+        requestId !== requestIdRef.current
+      ) return;
+
       console.error('Erro ao calcular estoque:', e);
 
-      if (mounted.current) {
-        setError(
-          e.message ||
-          'Não foi possível calcular o estoque.'
-        );
-      }
+      setError(
+        e.message ||
+        'Não foi possível calcular o estoque.'
+      );
 
     } finally {
-      if (mounted.current) {
+      if (
+        mounted.current &&
+        requestId === requestIdRef.current
+      ) {
         setLoading(false);
       }
     }
-  }, [user]);
+  }, [
+    user?.id,
+    isAdmin,
+    organizationId,
+    organizationLoading
+  ]);
 
   useEffect(() => {
     mounted.current = true;
 
-    fetchAllData();
+    return () => {
+      mounted.current = false;
+      requestIdRef.current++;
+    };
+  }, []);
 
-    if (!user) {
-      return () => {
-        mounted.current = false;
-      };
+  useEffect(() => {
+    if (organizationLoading) {
+      setLoading(true);
+      return;
     }
 
+    if (!user?.id || !organizationId) {
+      requestIdRef.current++;
+
+      setStockData({});
+      setError(null);
+      setLastUpdate(null);
+      setLastMovement(null);
+      setLoading(false);
+
+      return;
+    }
+
+    setStockData({});
+    setLoading(true);
+    setError(null);
+
+    fetchAllData();
+
     const channel = supabase.channel(
-      `stock-updates-${user.id}`
+      `stock-updates-${user.id}-${organizationId}`
     );
 
     [
@@ -460,10 +543,15 @@ export function useEstoqueCalculation() {
     channel.subscribe();
 
     return () => {
-      mounted.current = false;
+      requestIdRef.current++;
       supabase.removeChannel(channel);
     };
-  }, [user, fetchAllData]);
+  }, [
+    user?.id,
+    organizationId,
+    organizationLoading,
+    fetchAllData
+  ]);
 
   return {
     stockData,
