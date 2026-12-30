@@ -1,28 +1,33 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useMemo,
+  useRef
+} from 'react';
+
 import { supabase } from '@/lib/customSupabaseClient';
 import { useToast } from '@/components/ui/use-toast';
 import { useProfileEnsure } from '@/hooks/useProfileEnsure';
 import { clearAuthTokens } from '@/lib/tokenUtils';
 import { usePermissionsRealtime } from '@/hooks/usePermissionsRealtime';
-import { fetchUserOrganizations, fetchOrganizationAuthorizations } from '@/services/organizationService';
+
+import {
+  fetchUserOrganizations,
+  fetchOrganizationAuthorizations
+} from '@/services/organizationService';
 
 const AuthContext = createContext(undefined);
 const INACTIVITY_LIMIT = 10 * 60 * 1000;
 
-/**
- * Normaliza identificadores de módulos.
- * Permite comparar, por exemplo:
- * lm-impressoes e lm_impressoes.
- */
-const normalizeModuleKey = (value) =>
+const normalizeModuleKey = value =>
   String(value || '')
     .trim()
     .toLowerCase()
     .replaceAll('_', '-');
 
-/**
- * Executa uma operação com limite de tempo.
- */
 const timeout = (promise, ms, message) =>
   Promise.race([
     promise,
@@ -30,6 +35,9 @@ const timeout = (promise, ms, message) =>
       setTimeout(() => reject(new Error(message)), ms)
     )
   ]);
+
+const organizationStorageKey = userId =>
+  `active_organization:${userId}`;
 
 export const AuthProvider = ({ children }) => {
   const { toast } = useToast();
@@ -40,7 +48,6 @@ export const AuthProvider = ({ children }) => {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Estado multi-organização.
   const [organizations, setOrganizations] = useState([]);
   const [activeOrganization, setActiveOrganization] = useState(null);
   const [organizationModules, setOrganizationModules] = useState([]);
@@ -50,14 +57,9 @@ export const AuthProvider = ({ children }) => {
   const profileRequest = useRef(0);
   const organizationRequest = useRef(0);
   const userId = useRef(null);
-
-  const lastActivity = useRef(Date.now());
   const timer = useRef(null);
   const loggingOut = useRef(false);
 
-  /**
-   * Limpa completamente o contexto organizacional.
-   */
   const clearOrganization = useCallback(() => {
     organizationRequest.current++;
 
@@ -68,9 +70,6 @@ export const AuthProvider = ({ children }) => {
     setOrganizationLoading(false);
   }, []);
 
-  /**
-   * Atualiza o perfil do usuário.
-   */
   const refreshProfile = useCallback(async () => {
     if (!user) return;
 
@@ -104,10 +103,8 @@ export const AuthProvider = ({ children }) => {
     }
   }, [user, ensureProfile]);
 
-  /**
-   * Seleciona uma organização e carrega suas autorizações.
-   */
-  const selectOrganization = useCallback(async (id) => {
+  // Seleciona e valida uma organização.
+  const selectOrganization = useCallback(async id => {
     if (
       !user?.id ||
       !organizations.some(org => org.id === id)
@@ -119,7 +116,6 @@ export const AuthProvider = ({ children }) => {
 
     const request = ++organizationRequest.current;
 
-    // Bloqueia temporariamente o acesso durante a troca.
     setOrganizationLoading(true);
     setActiveOrganization(null);
     setOrganizationModules([]);
@@ -131,7 +127,6 @@ export const AuthProvider = ({ children }) => {
         id
       );
 
-      // Impede respostas antigas de sobrescreverem uma seleção nova.
       if (request !== organizationRequest.current) {
         return { error: null };
       }
@@ -144,10 +139,18 @@ export const AuthProvider = ({ children }) => {
       setOrganizationModules(result.modules || []);
       setOrganizationPermissions(result.permissions || []);
 
-      return {
-        data: result,
-        error: null
-      };
+      // Salva somente depois da validação do Supabase.
+      try {
+        localStorage.setItem(
+          organizationStorageKey(user.id),
+          id
+        );
+      } catch (storageError) {
+        console.warn('Erro ao salvar organização:', storageError);
+      }
+
+      return { data: result, error: null };
+
     } catch (error) {
       if (request === organizationRequest.current) {
         setActiveOrganization(null);
@@ -162,6 +165,7 @@ export const AuthProvider = ({ children }) => {
       }
 
       return { error };
+
     } finally {
       if (request === organizationRequest.current) {
         setOrganizationLoading(false);
@@ -169,19 +173,11 @@ export const AuthProvider = ({ children }) => {
     }
   }, [user, organizations, toast]);
 
-  /**
-   * Atualiza as organizações disponíveis para o usuário.
-   *
-   * Quando existe apenas uma organização ativa,
-   * ela é selecionada automaticamente.
-   *
-   * Quando existem várias, o usuário deverá selecionar.
-   */
+  // Carrega organizações e restaura a última seleção válida.
   const refreshOrganizations = useCallback(async () => {
     if (!user?.id) return;
 
     const request = ++organizationRequest.current;
-
     setOrganizationLoading(true);
 
     try {
@@ -191,28 +187,59 @@ export const AuthProvider = ({ children }) => {
 
       setOrganizations(data);
 
-      // Não mantém uma organização anterior automaticamente
-      // quando existem várias opções disponíveis.
-      setActiveOrganization(null);
-      setOrganizationModules([]);
-      setOrganizationPermissions([]);
+      let savedId = null;
 
-      if (data.length === 1) {
-        const result = await fetchOrganizationAuthorizations(
-          user.id,
-          data[0].id
+      try {
+        savedId = localStorage.getItem(
+          organizationStorageKey(user.id)
         );
-
-        if (request !== organizationRequest.current) return;
-
-        setActiveOrganization({
-          ...result.organization,
-          papel: result.membership.papel
-        });
-
-        setOrganizationModules(result.modules || []);
-        setOrganizationPermissions(result.permissions || []);
+      } catch (storageError) {
+        console.warn('Erro ao recuperar organização:', storageError);
       }
+
+      // Só restaura se ainda existir vínculo ativo.
+      const savedOrganization = data.find(
+        org => org.id === savedId
+      );
+
+      const selected =
+        savedOrganization ||
+        (data.length === 1 ? data[0] : null);
+
+      if (!selected) {
+        setActiveOrganization(null);
+        setOrganizationModules([]);
+        setOrganizationPermissions([]);
+
+        if (savedId && !savedOrganization) {
+          localStorage.removeItem(
+            organizationStorageKey(user.id)
+          );
+        }
+
+        return;
+      }
+
+      const result = await fetchOrganizationAuthorizations(
+        user.id,
+        selected.id
+      );
+
+      if (request !== organizationRequest.current) return;
+
+      setActiveOrganization({
+        ...result.organization,
+        papel: result.membership.papel
+      });
+
+      setOrganizationModules(result.modules || []);
+      setOrganizationPermissions(result.permissions || []);
+
+      localStorage.setItem(
+        organizationStorageKey(user.id),
+        selected.id
+      );
+
     } catch (error) {
       console.error('Erro ao carregar organizações:', error);
 
@@ -228,6 +255,7 @@ export const AuthProvider = ({ children }) => {
           description: error.message
         });
       }
+
     } finally {
       if (request === organizationRequest.current) {
         setOrganizationLoading(false);
@@ -235,9 +263,7 @@ export const AuthProvider = ({ children }) => {
     }
   }, [user, toast]);
 
-  /**
-   * Carrega as organizações após a autenticação.
-   */
+  // Atualiza organizações após autenticação.
   useEffect(() => {
     if (!user?.id) {
       clearOrganization();
@@ -255,22 +281,23 @@ export const AuthProvider = ({ children }) => {
     clearOrganization
   ]);
 
-  /**
-   * Atualiza o perfil quando houver mudanças de permissões.
-   */
   usePermissionsRealtime(user?.id, refreshProfile);
 
-  /**
-   * Encerra a sessão.
-   */
+  // Logout.
   const signOut = useCallback(async (showToast = false) => {
     if (loggingOut.current) return;
 
     loggingOut.current = true;
 
-    clearAuthTokens();
-
     try {
+      if (user?.id) {
+        localStorage.removeItem(
+          organizationStorageKey(user.id)
+        );
+      }
+
+      clearAuthTokens();
+
       const { error } = await supabase.auth.signOut();
 
       if (error) {
@@ -295,19 +322,16 @@ export const AuthProvider = ({ children }) => {
       }
 
       return { error: null };
+
     } catch (error) {
       loggingOut.current = false;
       return { error };
     }
-  }, [toast]);
+  }, [toast, user?.id]);
 
-  /**
-   * Controla o tempo de inatividade.
-   */
+  // Controle de inatividade.
   const updateActivity = useCallback(() => {
     if (!user || loggingOut.current) return;
-
-    lastActivity.current = Date.now();
 
     clearTimeout(timer.current);
 
@@ -345,9 +369,7 @@ export const AuthProvider = ({ children }) => {
     };
   }, [user, updateActivity]);
 
-  /**
-   * Observa alterações na autenticação do Supabase.
-   */
+  // Autenticação Supabase.
   useEffect(() => {
     let active = true;
 
@@ -365,14 +387,17 @@ export const AuthProvider = ({ children }) => {
         if (event === 'SIGNED_OUT' || !currentUser) {
           clearAuthTokens();
 
-          userId.current = null;
+          if (userId.current) {
+            localStorage.removeItem(
+              organizationStorageKey(userId.current)
+            );
+          }
 
+          userId.current = null;
           profileRequest.current++;
 
           setProfile(null);
-
           clearOrganization();
-
           setLoading(false);
 
           return;
@@ -380,13 +405,11 @@ export const AuthProvider = ({ children }) => {
 
         if (userId.current !== currentUser.id) {
           userId.current = currentUser.id;
-
           loggingOut.current = false;
 
           profileRequest.current++;
 
           setProfile(null);
-
           clearOrganization();
         }
 
@@ -406,41 +429,32 @@ export const AuthProvider = ({ children }) => {
           ) {
             setProfile(data || null);
           }
+
         } catch (error) {
           console.error('Erro ao carregar perfil:', error);
 
-          if (
-            active &&
-            request === profileRequest.current
-          ) {
+          if (active && request === profileRequest.current) {
             setProfile(null);
           }
+
         } finally {
-          if (active) {
-            setLoading(false);
-          }
+          if (active) setLoading(false);
         }
       }
     );
 
-    supabase.auth
-      .getSession()
+    supabase.auth.getSession()
       .then(({ data, error }) => {
         if (!active || error) return;
 
-        if (!data.session) {
-          setLoading(false);
-        }
+        if (!data.session) setLoading(false);
       })
       .catch(() => {
-        if (active) {
-          setLoading(false);
-        }
+        if (active) setLoading(false);
       });
 
     return () => {
       active = false;
-
       subscription?.unsubscribe();
 
       profileRequest.current++;
@@ -448,50 +462,33 @@ export const AuthProvider = ({ children }) => {
     };
   }, [ensureProfile, clearOrganization]);
 
-  /**
-   * Identificação administrativa global.
-   *
-   * Importante:
-   * Ser administrador global não libera automaticamente
-   * os módulos operacionais de todas as organizações.
-   */
   const isAdmin = profile?.is_admin === true;
 
   const dataSharingPreferences =
     profile?.data_sharing_preferences || {};
 
-  /**
-   * Verifica se o módulo está habilitado na organização ativa.
-   */
-  const canAccessOrganizationModule = useCallback((name) => {
+  // Acesso a módulos.
+  const canAccessOrganizationModule = useCallback(name => {
     if (
       !activeOrganization?.id ||
       organizationLoading ||
       !name
-    ) {
-      return false;
-    }
+    ) return false;
 
     const normalized = normalizeModuleKey(name);
 
-    const hasExactModule = organizationModules.some(item =>
+    const hasModule = organizationModules.some(item =>
       normalizeModuleKey(item.modulo_key) === normalized &&
       item.ativo === true
     );
 
-    if (hasExactModule) return true;
+    if (hasModule) return true;
 
-    // O módulo principal Igreja pode ser acessado
-    // quando pelo menos um submódulo estiver habilitado.
     if (normalized === 'igreja') {
-      return organizationModules.some(item => {
-        const key = normalizeModuleKey(item.modulo_key);
-
-        return (
-          key.startsWith('igreja:') &&
-          item.ativo === true
-        );
-      });
+      return organizationModules.some(item =>
+        normalizeModuleKey(item.modulo_key).startsWith('igreja:') &&
+        item.ativo === true
+      );
     }
 
     return false;
@@ -501,22 +498,11 @@ export const AuthProvider = ({ children }) => {
     organizationLoading
   ]);
 
-  /**
-   * Compatibilidade com componentes antigos.
-   *
-   * A autorização agora consulta exclusivamente
-   * os módulos da organização ativa.
-   *
-   * Não utiliza mais profiles.allowed_modules.
-   */
   const canAccessModule = useCallback(
     name => canAccessOrganizationModule(name),
     [canAccessOrganizationModule]
   );
 
-  /**
-   * Retorna os módulos habilitados na organização ativa.
-   */
   const getAllowedModules = useCallback(() => {
     if (!activeOrganization?.id || organizationLoading) {
       return [];
@@ -527,8 +513,6 @@ export const AuthProvider = ({ children }) => {
       .map(item => normalizeModuleKey(item.modulo_key))
       .filter(Boolean);
 
-    // Se algum submódulo da Igreja estiver habilitado,
-    // disponibiliza também a entrada principal da Igreja.
     if (
       modules.some(key => key.startsWith('igreja:')) &&
       !modules.includes('igreja')
@@ -543,13 +527,7 @@ export const AuthProvider = ({ children }) => {
     organizationLoading
   ]);
 
-  /**
-   * Verifica permissões individuais de menu.
-   */
-  const getMenuPermission = useCallback((
-    moduleKey,
-    menuKey
-  ) => {
+  const getMenuPermission = useCallback((moduleKey, menuKey) => {
     const item = organizationPermissions.find(permission =>
       normalizeModuleKey(permission.modulo_key) ===
         normalizeModuleKey(moduleKey) &&
@@ -565,9 +543,7 @@ export const AuthProvider = ({ children }) => {
     };
   }, [organizationPermissions]);
 
-  /**
-   * Autenticação.
-   */
+  // Login.
   const signIn = useCallback(async (email, password) => {
     const result = await supabase.auth.signInWithPassword({
       email,
@@ -580,8 +556,6 @@ export const AuthProvider = ({ children }) => {
         title: 'Erro no Login',
         description: 'Credenciais inválidas ou erro de rede.'
       });
-    } else {
-      lastActivity.current = Date.now();
     }
 
     return result;
@@ -594,9 +568,6 @@ export const AuthProvider = ({ children }) => {
       options
     }), []);
 
-  /**
-   * Contexto disponibilizado aos componentes.
-   */
   const value = useMemo(() => ({
     user,
     session,
@@ -668,4 +639,3 @@ export const useAuth = () => {
 
   return context;
 };
-
