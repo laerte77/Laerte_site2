@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState}from'react';
 import{Wallet,Users,ArrowUp,ArrowDown,ShoppingCart,CreditCard,CalendarClock,AlertTriangle,CheckCircle2,Printer,Activity,TrendingUp,RefreshCw,Package,Receipt}from'lucide-react';
 import{useAuth}from'@/contexts/SupabaseAuthContext';
+import{supabase}from'@/lib/customSupabaseClient';
 import{getAccessibleDataQuery}from'@/lib/dataAccessUtils';
 import KPICard from'@/components/ui/KPICard';
 import NeonCard from'@/components/ui/NeonCard';
@@ -59,7 +60,7 @@ export default function DashboardHome(){
 
    const[
     servicesPeriod,servicesAll,expensesPeriod,expensesYear,expensesAll,
-    clientsPeriod,ordersPeriod,debts,planned,receipts,oldPaid
+    clientsPeriod,ordersPeriod,debts,planned,receipts,oldPaid,dizimos
    ]=await Promise.all([
     pages(()=>org('lm_lanc_servicos','id,data,valor,status_financeiro,cliente,cliente_id,lm_clientes(nome),lm_servicos(servico)').gte('data',start).lte('data',end).order('id')),
     pages(()=>org('lm_lanc_servicos','id,data,valor,status_financeiro,cliente,cliente_id,lm_clientes(nome),lm_servicos(servico)').order('id')),
@@ -71,7 +72,8 @@ export default function DashboardHome(){
     pages(()=>org('lm_clientes_debito','id,cliente,status,valor').order('id')),
     pages(()=>org('lm_despesas_previstas','id,data_vencimento,valor,status').gte('data_vencimento',start).lte('data_vencimento',end).order('id')),
     pages(()=>org('lm_recebimentos','id,lanc_servico_id,debito_id,data,valor').order('id')),
-    pages(()=>org('lm_lanc_servicos','id,data,valor').eq('status_financeiro','PAGO').order('id'))
+    pages(()=>org('lm_lanc_servicos','id,data,valor').eq('status_financeiro','PAGO').order('id')),
+    pages(()=>org('lm_dizimos_ofertas','id,valor').order('id'))
    ]);
 
    if(id!==requestRef.current)return;
@@ -82,22 +84,24 @@ export default function DashboardHome(){
     if(r.debito_id)receivedDebts.set(r.debito_id,(receivedDebts.get(r.debito_id)||0)+Number(r.valor||0));
    });
 
-   // Valores a receber: histórico completo, sem filtro de período.
-   const debitPending=debts.filter(d=>pending.includes(norm(d.status))).reduce((t,d)=>t+Math.max(0,Number(d.valor||0)-(receivedDebts.get(d.id)||0)),0);
-   const servicePending=servicesAll.filter(s=>pending.includes(norm(s.status_financeiro))).reduce((t,s)=>t+Math.max(0,Number(s.valor||0)-(receivedServices.get(s.id)||0)),0);
+   const debitBalances=debts.map(d=>({item:d,balance:Math.max(0,Number(d.valor||0)-(receivedDebts.get(d.id)||0))}));
+   const serviceBalances=servicesAll.map(s=>({item:s,balance:Math.max(0,Number(s.valor||0)-(receivedServices.get(s.id)||0))}));
+   const debitPending=debitBalances.filter(x=>x.balance>0.009).reduce((t,x)=>t+x.balance,0);
+   const servicePending=serviceBalances.filter(x=>pending.includes(norm(x.item.status_financeiro))&&x.balance>0.009).reduce((t,x)=>t+x.balance,0);
    const aReceber=debitPending+servicePending;
 
-   // Clientes únicos que realizaram serviços no período.
    const uniqueClients=new Set();
    clientsPeriod.forEach(s=>{
     const idClient=s.cliente_id||s.lm_clientes?.nome||s.cliente;
     if(idClient)uniqueClients.add(String(idClient).trim().toLocaleUpperCase('pt-BR'));
    });
 
-   // Clientes únicos com débito: exclusivamente lm_clientes_debito.
    const debtClients=new Set();
-   debts.filter(d=>pending.includes(norm(d.status))&&Number(d.valor||0)-(receivedDebts.get(d.id)||0)>0.009)
-    .forEach(d=>{if(d.cliente)debtClients.add(norm(d.cliente))});
+   debitBalances.filter(x=>x.balance>0.009).forEach(({item})=>{if(item.cliente)debtClients.add(norm(item.cliente))});
+   serviceBalances.filter(x=>pending.includes(norm(x.item.status_financeiro))&&x.balance>0.009).forEach(({item})=>{
+    const name=item.lm_clientes?.nome||item.cliente;
+    if(name)debtClients.add(norm(name));
+   });
 
    const receiptsPeriod=receipts.filter(r=>r.data>=start&&r.data<=end);
    const receiptsYear=receipts.filter(r=>r.data>=yearStart&&r.data<=yearEnd);
@@ -105,7 +109,6 @@ export default function DashboardHome(){
    const legacyPeriod=paidWithoutReceipt.filter(s=>s.data>=start&&s.data<=end);
    const legacyYear=paidWithoutReceipt.filter(s=>s.data>=yearStart&&s.data<=yearEnd);
 
-   // Rankings: recebimentos de serviços pela data do recebimento.
    const serviceById=new Map(servicesAll.map(s=>[s.id,s]));
    const clientTotals=new Map(),serviceTotals=new Map();
    receiptsPeriod.forEach(r=>{
@@ -120,7 +123,6 @@ export default function DashboardHome(){
    const topClients=[...clientTotals].sort((a,b)=>b[1]-a[1]).slice(0,5);
    const topServices=[...serviceTotals].sort((a,b)=>b[1]-a[1]).slice(0,5);
 
-   // Gráficos anuais: mês selecionado não interfere.
    const incomeChart=months.map(name=>({name,Entradas:0}));
    const expenseChart=months.map(name=>({name,Despesas:0}));
    receiptsYear.filter(r=>r.lanc_servico_id).forEach(r=>{
@@ -141,7 +143,7 @@ export default function DashboardHome(){
    const previstas=sum(planned);
    const realizadas=despesas;
    const diferenca=previstas-realizadas;
-   const saldoGeral=receipts.reduce((t,r)=>t+Number(r.valor||0),0)+sum(paidWithoutReceipt)-sum(expensesAll);
+   const saldoGeral=receipts.filter(r=>r.lanc_servico_id).reduce((t,r)=>t+Number(r.valor||0),0)-sum(expensesAll)-sum(dizimos);
    const saldo=entradas-despesas;
 
    const alerts=[];
@@ -172,20 +174,14 @@ export default function DashboardHome(){
   return()=>{mounted.current=false;requestRef.current++};
  },[fetchData]);
 
- // Atualiza o cache quando tabelas relevantes mudarem.
  useEffect(()=>{
   if(!user?.id||!orgId||organizationLoading)return;
-  const tables=['lm_lanc_servicos','lm_lanc_despesas','lm_clientes_debito','lm_despesas_previstas','lm_recebimentos','lm_pedidos'];
-  const channel=supabaseChannel();
-  function supabaseChannel(){
-   return window.__lmDashboardChannel||(window.__lmDashboardChannel=null);
-  }
-  const sub=window.supabase?.channel;
-  // Realtime é configurado pelo cliente Supabase importado abaixo.
-  const realtime=supabaseRealtime();
-  return()=>{if(realtime)realtime.unsubscribe?.()};
-  function supabaseRealtime(){return null}
- },[user?.id,orgId,organizationLoading]);
+  const tables=['lm_lanc_servicos','lm_lanc_despesas','lm_clientes_debito','lm_despesas_previstas','lm_recebimentos','lm_pedidos','lm_dizimos_ofertas'];
+  const channel=supabase.channel('lm_dashboard_'+orgId);
+  tables.forEach(table=>channel.on('postgres_changes',{event:'*',schema:'public',table,filter:'organizacao_id=eq.'+orgId},()=>fetchData(true)));
+  channel.subscribe();
+  return()=>{supabase.removeChannel(channel)};
+ },[user?.id,orgId,organizationLoading,fetchData]);
 
  const forceRefresh=()=>fetchData(true);
  const alerts=data.alertas||[];
@@ -247,4 +243,3 @@ export default function DashboardHome(){
   <NeonCard colorScheme="lanhouse" className="p-5"><h3 className="mb-4 text-lg font-semibold">Atenção do LM Impressões</h3>{alerts.map((a,i)=><div key={i} className="mb-3 flex gap-3 rounded-xl border border-orange-400/15 bg-orange-400/5 p-4"><a.icon className="mt-0.5 h-5 w-5 shrink-0 text-orange-300"/><div><p className="font-semibold">{a.title}</p><p className="mt-1 text-xs text-muted-foreground">{a.description}</p></div></div>)}</NeonCard>
  </div>;
 }
-
