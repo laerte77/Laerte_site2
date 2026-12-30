@@ -13,6 +13,7 @@ import{Badge}from'@/components/ui/badge';
 import{useToast}from'@/components/ui/use-toast';
 import{supabase}from'@/lib/customSupabaseClient';
 import{useAuth}from'@/contexts/SupabaseAuthContext';
+import{getAccessibleDataQuery}from'@/lib/dataAccessUtils';
 import ModalLancamentoPadrao from'@/components/ModalLancamentoPadrao';
 import{resolverCustoUnitarioMaterial}from'@/lib/lmCustosMateriais';
 
@@ -34,7 +35,16 @@ const origemTexto=(origem,estimado,dataCompra)=>{
 };
 
 export default function LancamentoCustos(){
- const{toast}=useToast(),{user}=useAuth();
+ const{toast}=useToast();
+ const{
+  user,
+  isAdmin,
+  activeOrganization,
+  organizationLoading
+ }=useAuth();
+
+ const organizationId=activeOrganization?.id||null;
+
  const[tiposFolha,setTiposFolha]=useState([]);
  const[entries,setEntries]=useState([]);
  const[loading,setLoading]=useState(true);
@@ -48,7 +58,9 @@ export default function LancamentoCustos(){
  const[dataFinal,setDataFinal]=useState('');
  const[tipoFiltro,setTipoFiltro]=useState('todos');
 
+ // Controle de consultas simultâneas.
  const requestRef=useRef(0);
+ const loadRequestRef=useRef(0);
 
  const initial={
   tipo_folha:'',
@@ -67,7 +79,11 @@ export default function LancamentoCustos(){
  const[form,setForm]=useState(initial);
 
  const load=useCallback(async()=>{
-  if(!user){
+  const requestId=++loadRequestRef.current;
+
+  if(organizationLoading)return;
+
+  if(!user?.id||!organizationId){
    setTiposFolha([]);
    setEntries([]);
    setLoading(false);
@@ -77,21 +93,27 @@ export default function LancamentoCustos(){
   setLoading(true);
 
   try{
-   const{data:tipos,error:tipoError}=await supabase
-    .from('lm_tipos_folha')
-    .select('*')
-    .eq('user_id',user.id)
-    .order('tipo_folha');
+   const{data:tipos,error:tipoError}=await getAccessibleDataQuery(
+    user.id,
+    isAdmin,
+    'lm_tipos_folha',
+    '*',
+    organizationId
+   ).order('tipo_folha');
 
    if(tipoError)throw tipoError;
 
-   const todos=[],limite=1000;
+   const todos=[];
+   const limite=1000;
 
    for(let inicio=0;;inicio+=limite){
-    const{data,error}=await supabase
-     .from('lm_lanc_custos')
-     .select('*')
-     .eq('user_id',user.id)
+    const{data,error}=await getAccessibleDataQuery(
+     user.id,
+     isAdmin,
+     'lm_lanc_custos',
+     '*',
+     organizationId
+    )
      .order('created_at',{ascending:false})
      .order('id',{ascending:false})
      .range(inicio,inicio+limite-1);
@@ -103,20 +125,64 @@ export default function LancamentoCustos(){
     if(!data||data.length<limite)break;
    }
 
+   if(requestId!==loadRequestRef.current)return;
+
    setTiposFolha(tipos||[]);
    setEntries(todos);
+
   }catch(e){
+   if(requestId!==loadRequestRef.current)return;
+
+   setTiposFolha([]);
+   setEntries([]);
+
    toast({
     title:'Erro ao carregar',
     description:e.message||'Não foi possível carregar os lançamentos.',
     variant:'destructive'
    });
-  }finally{
-   setLoading(false);
-  }
- },[user,toast]);
 
- useEffect(()=>{load()},[load]);
+  }finally{
+   if(requestId===loadRequestRef.current){
+    setLoading(false);
+   }
+  }
+ },[
+  user?.id,
+  isAdmin,
+  organizationId,
+  organizationLoading,
+  toast
+ ]);
+
+ useEffect(()=>{
+  if(organizationLoading){
+   loadRequestRef.current++;
+   requestRef.current++;
+   setLoading(true);
+   setCostLoading(false);
+   setTiposFolha([]);
+   setEntries([]);
+   return;
+  }
+
+  loadRequestRef.current++;
+  requestRef.current++;
+
+  setTiposFolha([]);
+  setEntries([]);
+  setCostLoading(false);
+
+  if(!organizationId){
+   setLoading(false);
+   setForm({...initial,data_lancamento:hoje()});
+   return;
+  }
+
+  setLoading(true);
+  setForm({...initial,data_lancamento:hoje()});
+  load();
+ },[load,organizationId,organizationLoading]);
 
  const available=useMemo(
   ()=>[...tiposFolha].sort((a,b)=>String(a.tipo_folha||'').localeCompare(String(b.tipo_folha||''),'pt-BR',{sensitivity:'base',numeric:true})),
@@ -160,7 +226,7 @@ export default function LancamentoCustos(){
  const loadUnitCost=useCallback(async(tipo,dataReferencia)=>{
   const seq=++requestRef.current;
 
-  if(!user||!tipo){
+  if(!user?.id||!organizationId||!tipo||organizationLoading){
    setCostLoading(false);
    setForm(p=>({...p,custo_unitario:'0',custo_origem:'pendente',custo_estimado:false,custo_pendente:true,custo_data_compra:''}));
    return;
@@ -172,6 +238,7 @@ export default function LancamentoCustos(){
    const custo=await resolverCustoUnitarioMaterial({
     supabase,
     userId:user.id,
+    organizationId,
     tipoFolha:tipo,
     dataReferencia,
     tipoCadastro:tiposFolha.find(x=>x.tipo_folha===tipo)
@@ -193,6 +260,7 @@ export default function LancamentoCustos(){
    }else if(custo.estimado){
     toast({title:'Custo estimado',description:`"${tipo}" usará o custo de referência cadastrado.`});
    }
+
   }catch(e){
    console.error('Erro ao buscar custo unitário:',e);
 
@@ -200,12 +268,25 @@ export default function LancamentoCustos(){
     setForm(p=>({...p,custo_unitario:'0',custo_origem:'pendente',custo_estimado:false,custo_pendente:true,custo_data_compra:''}));
     toast({title:'Custo pendente',description:'Não foi possível confirmar o custo.',variant:'destructive'});
    }
+
   }finally{
    if(seq===requestRef.current)setCostLoading(false);
   }
- },[user,tiposFolha,toast]);
+ },[
+  user?.id,
+  organizationId,
+  organizationLoading,
+  tiposFolha,
+  toast
+ ]);
 
  useEffect(()=>{
+  if(organizationLoading||!organizationId){
+   requestRef.current++;
+   setCostLoading(false);
+   return;
+  }
+
   if(form.tipo_folha){
    loadUnitCost(form.tipo_folha,form.data_lancamento);
   }else{
@@ -213,7 +294,13 @@ export default function LancamentoCustos(){
    setCostLoading(false);
    setForm(p=>({...p,custo_unitario:'0',custo_origem:'pendente',custo_estimado:false,custo_pendente:true,custo_data_compra:''}));
   }
- },[form.tipo_folha,form.data_lancamento,loadUnitCost]);
+ },[
+  form.tipo_folha,
+  form.data_lancamento,
+  loadUnitCost,
+  organizationId,
+  organizationLoading
+ ]);
 
  useEffect(()=>{
   const total=(Number(form.quantidade)||0)*(Number(form.custo_unitario)||0);
@@ -221,6 +308,15 @@ export default function LancamentoCustos(){
  },[form.quantidade,form.custo_unitario]);
 
  const openDialog=()=>{
+  if(organizationLoading||!organizationId){
+   toast({
+    title:'Organização não disponível',
+    description:'Aguarde o carregamento ou selecione uma organização.',
+    variant:'destructive'
+   });
+   return;
+  }
+
   requestRef.current++;
   setForm({...initial,data_lancamento:hoje()});
   setDialogOpen(true);
@@ -238,7 +334,16 @@ export default function LancamentoCustos(){
  const save=async e=>{
   e?.preventDefault();
 
-  if(!user||!form.tipo_folha||!form.quantidade||!form.data_lancamento){
+  if(organizationLoading||!organizationId){
+   toast({
+    title:'Organização não selecionada',
+    description:'Aguarde o carregamento ou selecione uma organização.',
+    variant:'destructive'
+   });
+   return;
+  }
+
+  if(!user?.id||!form.tipo_folha||!form.quantidade||!form.data_lancamento){
    toast({title:'Campos obrigatórios',description:'Informe o tipo de folha, a data e a quantidade.',variant:'destructive'});
    return;
   }
@@ -263,6 +368,7 @@ export default function LancamentoCustos(){
   try{
    const{error}=await supabase.from('lm_lanc_custos').insert({
     user_id:user.id,
+    organizacao_id:organizationId,
     tipo_folha:form.tipo_folha,
     tipo:form.tipo,
     quantidade,
@@ -292,6 +398,7 @@ export default function LancamentoCustos(){
    setDialogOpen(false);
    setForm({...initial,data_lancamento:hoje()});
    await load();
+
   }catch(e){
    toast({title:'Erro ao salvar',description:e.message||'Não foi possível salvar.',variant:'destructive'});
   }finally{
@@ -300,17 +407,28 @@ export default function LancamentoCustos(){
  };
 
  const remove=async id=>{
+  if(!user?.id||!organizationId||organizationLoading){
+   toast({
+    title:'Organização não disponível',
+    description:'Não foi possível confirmar a organização ativa.',
+    variant:'destructive'
+   });
+   return;
+  }
+
   try{
    const{error}=await supabase
     .from('lm_lanc_custos')
     .delete()
     .eq('id',id)
-    .eq('user_id',user.id);
+    .eq('user_id',user.id)
+    .eq('organizacao_id',organizationId);
 
    if(error)throw error;
 
    toast({title:'Removido',description:'Lançamento excluído.'});
    await load();
+
   }catch(e){
    toast({title:'Erro',description:e.message,variant:'destructive'});
   }
@@ -333,7 +451,7 @@ export default function LancamentoCustos(){
      <h1 className="mt-1 text-2xl font-bold">Uso de Materiais e Perdas</h1>
      <p className="text-sm text-muted-foreground">Registre materiais usados fora de serviços ou materiais perdidos.</p>
     </div>
-    <Button onClick={openDialog} className="text-white" style={{background:C}}>
+    <Button onClick={openDialog} disabled={organizationLoading||!organizationId} className="text-white" style={{background:C}}>
      <TrendingDown className="mr-2 h-4 w-4"/>Registrar Uso ou Perda
     </Button>
    </div>
@@ -439,7 +557,7 @@ export default function LancamentoCustos(){
     footer={
      <>
       <Button variant="outline" onClick={closeDialog} disabled={saving}>Cancelar</Button>
-      <Button onClick={save} disabled={saving||costLoading} className="text-white" style={{background:C}}>
+      <Button onClick={save} disabled={saving||costLoading||organizationLoading||!organizationId} className="text-white" style={{background:C}}>
        {saving||costLoading
         ?<><Loader2 className="mr-2 h-4 w-4 animate-spin"/>{saving?'Salvando...':'Consultando custo...'}</>
         :<><Save className="mr-2 h-4 w-4"/>Salvar Registro</>}
