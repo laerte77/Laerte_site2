@@ -23,7 +23,7 @@ export const useOptimizedServiceData=({month,year})=>{
   while(true){
    const{data:page,error:queryError}=await getAccessibleDataQuery(
     user.id,isAdmin,'lm_lanc_servicos',
-    'id,user_id,organizacao_id,data,valor,forma_pagamento,status_financeiro,servico_id,cliente_id,cliente,folhas_gastas,lm_servicos!inner(id,servico),lm_clientes(id,nome)',
+    'id,user_id,organizacao_id,lancamento_id,data,valor,forma_pagamento,status_financeiro,servico_id,cliente_id,cliente,folhas_gastas,lm_servicos!inner(id,servico,usa_folha),lm_clientes(id,nome)',
     activeOrganization.id
    ).gte('data',start).lte('data',end).order('data',{ascending:false}).order('id',{ascending:false}).range(from,from+PAGE_SIZE-1);
    if(queryError)throw queryError;
