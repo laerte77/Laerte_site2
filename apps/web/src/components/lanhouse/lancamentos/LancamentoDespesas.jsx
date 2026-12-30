@@ -223,7 +223,7 @@ export default function LancamentoDespesas(){
  };
 
  return(
-  <motion.div initial={{opacity:0,y:20}} animate={{opacity:1,y:0}} className="space-y-5">
+  <div className="space-y-5">
    <OfflineIndicator/>
    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
     <div><p className="text-xs font-semibold uppercase tracking-[.2em]" style={{color:RED}}>LM Impressões</p><h1 className="mt-1 text-2xl font-bold text-red-400">Lançamento de Despesas</h1><p className="text-sm text-muted-foreground">Gerencie gastos e entradas de materiais.</p></div>
@@ -294,6 +294,6 @@ export default function LancamentoDespesas(){
      </TableRow>)}
     </TableBody>
    </Table></ScrollArea></CardContent></Card>
-  </motion.div>
+  </div>
  );
 }
