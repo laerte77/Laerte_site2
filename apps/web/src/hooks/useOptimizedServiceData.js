@@ -1,106 +1,171 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { supabase } from '@/lib/customSupabaseClient';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
+import { getAccessibleDataQuery } from '@/lib/dataAccessUtils';
+
+const PAGE_SIZE = 500;
+
+const getPeriodDates = (month, year) => {
+  const y = Number(year);
+  const m = Number(month);
+
+  if (!Number.isInteger(y) || !Number.isInteger(m) || m < 0 || m > 11) {
+    throw new Error('Período inválido.');
+  }
+
+  const startDate = `${y}-${String(m + 1).padStart(2, '0')}-01`;
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const endDate = `${y}-${String(m + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+
+  return { startDate, endDate };
+};
 
 export const useOptimizedServiceData = ({ month, year }) => {
-  const { user } = useAuth();
-  const isMountedRef = useRef(true);
+  const {
+    user,
+    isAdmin,
+    activeOrganization,
+    organizationLoading
+  } = useAuth();
+
+  const requestRef = useRef(0);
+  const mountedRef = useRef(true);
+
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [hasMore, setHasMore] = useState(true);
-  const [page, setPage] = useState(0);
-  const ITEMS_PER_PAGE = 50;
 
   useEffect(() => {
-    isMountedRef.current = true;
-    return () => { isMountedRef.current = false; };
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      requestRef.current += 1;
+    };
   }, []);
 
-  const fetchLancamentos = useCallback(async (resetData = false) => {
-    if (!user) return;
+  const fetchForPeriod = useCallback(async (selectedMonth, selectedYear) => {
+    if (!user?.id) {
+      throw new Error('Sessão inválida. Entre novamente.');
+    }
+
+    if (organizationLoading) {
+      throw new Error('Aguarde o carregamento da organização.');
+    }
+
+    if (!activeOrganization?.id) {
+      throw new Error('Selecione a organização LM Impressões.');
+    }
+
+    const { startDate, endDate } = getPeriodDates(
+      selectedMonth,
+      selectedYear
+    );
+
+    const rows = [];
+    let from = 0;
+
+    while (true) {
+      const { data: page, error: fetchError } =
+        await getAccessibleDataQuery(
+          user.id,
+          isAdmin,
+          'lm_lanc_servicos',
+          `
+            id,
+            data,
+            valor,
+            forma_pagamento,
+            status_financeiro,
+            servico_id,
+            cliente_id,
+            cliente,
+            folhas_gastas,
+            lm_servicos!inner(id, servico),
+            lm_clientes(id, nome)
+          `,
+          activeOrganization.id
+        )
+          .gte('data', startDate)
+          .lte('data', endDate)
+          .order('data', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+
+      if (fetchError) throw fetchError;
+
+      const currentPage = page || [];
+      rows.push(...currentPage);
+
+      if (currentPage.length < PAGE_SIZE) break;
+
+      from += PAGE_SIZE;
+    }
+
+    return rows;
+  }, [
+    user?.id,
+    isAdmin,
+    activeOrganization?.id,
+    organizationLoading
+  ]);
+
+  const loadInitial = useCallback(async () => {
+    const requestId = ++requestRef.current;
+
+    if (!user?.id || organizationLoading) return;
+
+    if (!activeOrganization?.id) {
+      setData([]);
+      setError('Selecione a organização LM Impressões.');
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
     try {
-      const firstDay = new Date(parseInt(year), parseInt(month), 1);
-      const lastDay = new Date(parseInt(year), parseInt(month) + 1, 0);
-      const startDate = firstDay.toISOString().split('T')[0];
-      const endDate = lastDay.toISOString().split('T')[0];
-      const currentPage = resetData ? 0 : page;
-      const from = currentPage * ITEMS_PER_PAGE;
-      const to = from + ITEMS_PER_PAGE - 1;
+      const rows = await fetchForPeriod(month, year);
 
-      const { data: lancamentos, error: fetchError, count } = await supabase
-        .from('lm_lanc_servicos')
-        .select(`
-          id,
-          data,
-          valor,
-          forma_pagamento,
-          status_financeiro,
-          servico_id,
-          cliente_id,
-          cliente,
-          folhas_gastas,
-          lm_servicos!inner(id, servico),
-          lm_clientes(id, nome)
-        `, { count: 'exact' })
-        .eq('user_id', user.id)
-        .gte('data', startDate)
-        .lte('data', endDate)
-        .order('data', { ascending: false })
-        .range(from, to);
+      if (!mountedRef.current || requestId !== requestRef.current) return;
 
-      if (fetchError) throw fetchError;
-      if (!isMountedRef.current) return;
-
-      if (resetData) {
-        setData(lancamentos || []);
-        setPage(1);
-      } else {
-        setData(prev => [...prev, ...(lancamentos || [])]);
-        setPage(prev => prev + 1);
-      }
-
-      const totalFetched = resetData
-        ? (lancamentos?.length || 0)
-        : data.length + (lancamentos?.length || 0);
-
-      setHasMore(totalFetched < (count || 0));
+      setData(rows);
     } catch (err) {
-      console.error('Error fetching lancamentos:', err);
-      if (isMountedRef.current) setError(err.message);
+      console.error('Erro ao carregar serviços:', err);
+
+      if (mountedRef.current && requestId === requestRef.current) {
+        setData([]);
+        setError(err.message || 'Erro ao carregar serviços.');
+      }
     } finally {
-      if (isMountedRef.current) setLoading(false);
+      if (mountedRef.current && requestId === requestRef.current) {
+        setLoading(false);
+      }
     }
-  }, [user, month, year, page, data.length]);
-
-  const loadInitial = useCallback(() => {
-    setData([]);
-    setPage(0);
-    setHasMore(true);
-    fetchLancamentos(true);
-  }, [fetchLancamentos]);
-
-  const loadMore = useCallback(() => {
-    if (!loading && hasMore) fetchLancamentos(false);
-  }, [loading, hasMore, fetchLancamentos]);
+  }, [
+    user?.id,
+    organizationLoading,
+    activeOrganization?.id,
+    month,
+    year,
+    fetchForPeriod
+  ]);
 
   const refresh = useCallback(() => loadInitial(), [loadInitial]);
 
   useEffect(() => {
     loadInitial();
-  }, [month, year, user?.id]);
+  }, [loadInitial]);
 
   return {
     data,
     loading,
     error,
-    hasMore,
-    loadMore,
     refresh,
-    isEmpty: !loading && data.length === 0,
+    fetchForPeriod,
+    hasMore: false,
+    isEmpty: !loading && data.length === 0
   };
 };
+
 
