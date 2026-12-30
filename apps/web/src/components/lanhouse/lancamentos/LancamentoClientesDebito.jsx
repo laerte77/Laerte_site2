@@ -1,6 +1,6 @@
 import React,{useState,useEffect,useCallback,useMemo,useRef}from'react';
 import{motion}from'framer-motion';
-import{Plus,Search,RotateCcw,UserX,Loader2,Users,Wallet,History,Trash2,Edit,CheckCircle}from'lucide-react';
+import{Plus,Search,RotateCcw,UserX,Loader2,Users,Wallet,History,Trash2,Edit,CheckCircle,Layers}from'lucide-react';
 import{format}from'date-fns';
 import{Button}from'@/components/ui/button';
 import{Input}from'@/components/ui/input';
@@ -60,18 +60,20 @@ export default function LancamentoClientesDebito(){
   }
   setLoading(true);
   try{
-   const[a,b,c,d,e]=await Promise.all([
+   const[a,b,c,d,e,f]=await Promise.all([
     fetchAll(getAccessibleDataQuery(user.id,isAdmin,'lm_clientes_debito','*',organizationId).order('data',{ascending:false}).order('id',{ascending:false})),
-    fetchAll(getAccessibleDataQuery(user.id,isAdmin,'lm_lanc_servicos','id,user_id,organizacao_id,data,cliente,cliente_id,valor,status_financeiro,forma_pagamento,lm_servicos(servico),lm_clientes(nome)',organizationId).in('status_financeiro',['DEVENDO','PARCIAL']).order('data',{ascending:false}).order('id',{ascending:false})),
+    fetchAll(getAccessibleDataQuery(user.id,isAdmin,'lm_lanc_servicos','id,user_id,organizacao_id,lancamento_id,data,cliente,cliente_id,valor,status_financeiro,forma_pagamento,lm_servicos(servico),lm_clientes(nome)',organizationId).is('lancamento_id',null).in('status_financeiro',['DEVENDO','PARCIAL']).order('data',{ascending:false}).order('id',{ascending:false})),
+    fetchAll(getAccessibleDataQuery(user.id,isAdmin,'lm_lancamentos_servicos','id,user_id,organizacao_id,data,cliente,cliente_id,valor_total,status_financeiro',organizationId).in('status_financeiro',['DEVENDO','PARCIAL']).order('data',{ascending:false}).order('id',{ascending:false})),
     fetchAll(getAccessibleDataQuery(user.id,isAdmin,'lm_recebimentos','*',organizationId).order('data',{ascending:false}).order('id',{ascending:false})),
     fetchAll(getAccessibleDataQuery(user.id,isAdmin,'lm_clientes','nome',organizationId).order('nome')),
     fetchAll(getAccessibleDataQuery(user.id,isAdmin,'lm_servicos','servico',organizationId).order('servico'))
    ]);
    if(requestId!==requestRef.current)return;
-   const manuais=a.map(x=>({...x,origem:'debito',origem_id:x.id,nome_cliente:x.cliente,nome_servico:x.servico}));
-   const lancamentos=b.map(x=>({...x,origem:'servico',origem_id:x.id,nome_cliente:x.lm_clientes?.nome||x.cliente,nome_servico:x.lm_servicos?.servico||'Serviço'}));
-   setItems([...manuais,...lancamentos]);
-   setRecebimentos(c);setClientes(d);setServicos(e);
+   const manuais=a.map(x=>({...x,origem:'debito',nome_cliente:x.cliente,nome_servico:x.servico,valor:Number(x.valor||0)}));
+   const individuais=b.map(x=>({...x,origem:'servico',nome_cliente:x.lm_clientes?.nome||x.cliente,nome_servico:x.lm_servicos?.servico||'Serviço',valor:Number(x.valor||0)}));
+   const agrupados=c.map(x=>({...x,origem:'agrupado',nome_cliente:x.cliente,nome_servico:'Lançamento com vários serviços',valor:Number(x.valor_total||0)}));
+   setItems([...manuais,...individuais,...agrupados]);
+   setRecebimentos(d);setClientes(e);setServicos(f);
   }catch(e){
    if(requestId!==requestRef.current)return;
    console.error('[Clientes com Débito]',e);
@@ -89,12 +91,18 @@ export default function LancamentoClientesDebito(){
   const ch=supabase.channel(`debitos_${user.id}_${organizationId}`)
    .on('postgres_changes',{event:'*',schema:'public',table:'lm_clientes_debito',filter:`organizacao_id=eq.${organizationId}`},fetchData)
    .on('postgres_changes',{event:'*',schema:'public',table:'lm_lanc_servicos',filter:`organizacao_id=eq.${organizationId}`},fetchData)
+   .on('postgres_changes',{event:'*',schema:'public',table:'lm_lancamentos_servicos',filter:`organizacao_id=eq.${organizationId}`},fetchData)
    .on('postgres_changes',{event:'*',schema:'public',table:'lm_recebimentos',filter:`organizacao_id=eq.${organizationId}`},fetchData)
    .subscribe();
   return()=>supabase.removeChannel(ch);
  },[user?.id,organizationId,organizationLoading,fetchData]);
 
- const totalRecebido=item=>recebimentos.filter(r=>item.origem==='servico'?r.lanc_servico_id===item.id:r.debito_id===item.id).reduce((s,r)=>s+Number(r.valor||0),0);
+ const totalRecebido=item=>recebimentos.filter(r=>
+  item.origem==='servico'?r.lanc_servico_id===item.id:
+  item.origem==='agrupado'?r.lancamento_servico_id===item.id:
+  r.debito_id===item.id
+ ).reduce((s,r)=>s+Number(r.valor||0),0);
+
  const saldo=item=>Math.max(0,Number(item.valor||0)-totalRecebido(item));
  const status=item=>saldo(item)<=0.009?'PAGO':totalRecebido(item)>0?'PARCIAL':'DEVENDO';
  const years=[...new Set([...items.map(x=>String(x.data||'').slice(0,4)),String(new Date().getFullYear())])].sort((a,b)=>b.localeCompare(a));
@@ -155,7 +163,11 @@ export default function LancamentoClientesDebito(){
    toast({title:'Valor acima do saldo',description:`O saldo restante é ${BRL.format(saldo(current))}.`,variant:'destructive'});return;
   }
   try{
-   const payload={user_id:current.user_id||user.id,organizacao_id:organizationId,data:payment.data,valor,forma_pagamento:payment.forma_pagamento,...(current.origem==='servico'?{lanc_servico_id:current.id}:{debito_id:current.id})};
+   const payload={user_id:current.user_id||user.id,organizacao_id:organizationId,data:payment.data,valor,forma_pagamento:payment.forma_pagamento,...(
+    current.origem==='servico'?{lanc_servico_id:current.id}:
+    current.origem==='agrupado'?{lancamento_servico_id:current.id}:
+    {debito_id:current.id}
+   )};
    const{error}=await supabase.from('lm_recebimentos').insert(payload);
    if(error)throw error;
    toast({title:'Pagamento registrado',description:'O saldo e o status serão atualizados automaticamente.'});
@@ -164,11 +176,18 @@ export default function LancamentoClientesDebito(){
  };
 
  const abrirHistorico=item=>{setHistoryItem(item);setHistoryOpen(true)};
- const historico=historyItem?recebimentos.filter(r=>historyItem.origem==='servico'?r.lanc_servico_id===historyItem.id:r.debito_id===historyItem.id):[];
+ const historico=historyItem?recebimentos.filter(r=>
+  historyItem.origem==='servico'?r.lanc_servico_id===historyItem.id:
+  historyItem.origem==='agrupado'?r.lancamento_servico_id===historyItem.id:
+  r.debito_id===historyItem.id
+ ):[];
 
  const remover=async()=>{
   if(!deleteItem||!user?.id||!organizationId||deleteItem.organizacao_id!==organizationId){
    toast({title:'Organização não disponível',description:'Não foi possível confirmar a organização do registro.',variant:'destructive'});return;
+  }
+  if(deleteItem.origem==='agrupado'){
+   toast({title:'Exclusão bloqueada',description:'Exclua ou estorne o lançamento pela tela de serviços, preservando o histórico financeiro.',variant:'destructive'});setDeleteItem(null);return;
   }
   try{
    const tabela=deleteItem.origem==='servico'?'lm_lanc_servicos':'lm_clientes_debito';
@@ -209,13 +228,18 @@ export default function LancamentoClientesDebito(){
      {loading||organizationLoading?<TableRow><TableCell colSpan={8} className="py-12 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin"/></TableCell></TableRow>
      :!filtered.length?<TableRow><TableCell colSpan={8} className="py-12 text-center text-muted-foreground"><UserX className="mx-auto mb-2 h-8 w-8"/>Nenhuma pendência encontrada.</TableCell></TableRow>
      :filtered.map(x=><TableRow key={`${x.origem}-${x.id}`}>
-      <TableCell>{dataBR(x.data)}</TableCell><TableCell className="font-semibold">{x.nome_cliente||x.cliente||'—'}</TableCell><TableCell>{x.nome_servico||'—'}</TableCell><TableCell>{badge(status(x))}</TableCell>
-      <TableCell className="text-right">{BRL.format(Number(x.valor)||0)}</TableCell><TableCell className="text-right text-green-400">{BRL.format(totalRecebido(x))}</TableCell><TableCell className="text-right font-bold text-red-400">{BRL.format(saldo(x))}</TableCell>
+      <TableCell>{dataBR(x.data)}</TableCell>
+      <TableCell className="font-semibold">{x.nome_cliente||x.cliente||'—'}</TableCell>
+      <TableCell>{x.origem==='agrupado'?<span className="inline-flex items-center gap-1"><Layers className="h-3.5 w-3.5"/>Vários serviços</span>:x.nome_servico||'—'}</TableCell>
+      <TableCell>{badge(status(x))}</TableCell>
+      <TableCell className="text-right">{BRL.format(Number(x.valor)||0)}</TableCell>
+      <TableCell className="text-right text-green-400">{BRL.format(totalRecebido(x))}</TableCell>
+      <TableCell className="text-right font-bold text-red-400">{BRL.format(saldo(x))}</TableCell>
       <TableCell><div className="flex justify-end gap-1">
        {saldo(x)>0.009&&<Button size="sm" onClick={()=>abrirPagamento(x)} style={{background:C}} className="text-slate-950"><Wallet className="mr-1 h-4 w-4"/>Receber</Button>}
        <Button variant="ghost" size="icon" onClick={()=>abrirHistorico(x)} title="Histórico"><History className="h-4 w-4"/></Button>
        {x.origem==='debito'&&<Button variant="ghost" size="icon" onClick={()=>abrirCadastro(x)} title="Editar"><Edit className="h-4 w-4"/></Button>}
-       <Button variant="ghost" size="icon" className="text-red-400" onClick={()=>setDeleteItem(x)} title="Excluir"><Trash2 className="h-4 w-4"/></Button>
+       {x.origem!=='agrupado'&&<Button variant="ghost" size="icon" className="text-red-400" onClick={()=>setDeleteItem(x)} title="Excluir"><Trash2 className="h-4 w-4"/></Button>}
       </div></TableCell>
      </TableRow>)}
     </TableBody>
@@ -242,7 +266,7 @@ export default function LancamentoClientesDebito(){
 
   <Dialog open={historyOpen} onOpenChange={setHistoryOpen}><DialogContent className="bg-card sm:max-w-[560px]"><DialogHeader><DialogTitle>Histórico de recebimentos</DialogTitle></DialogHeader>
    <div className="space-y-2">
-    <p className="text-sm text-muted-foreground">{historyItem?.nome_cliente||historyItem?.cliente} • {historyItem?.nome_servico||historyItem?.servico}</p>
+    <p className="text-sm text-muted-foreground">{historyItem?.nome_cliente||historyItem?.cliente} • {historyItem?.nome_servico||historyItem?.servico||'Vários serviços'}</p>
     {!historico.length?<p className="py-6 text-center text-muted-foreground">Nenhum pagamento registrado.</p>:historico.map(r=><div key={r.id} className="flex justify-between gap-3 rounded-lg border p-3 text-sm"><div><b>{dataBR(r.data)}</b><p className="text-muted-foreground">{r.forma_pagamento}</p></div><b className="text-green-400">{BRL.format(Number(r.valor)||0)}</b></div>)}
    </div>
    <DialogFooter><Button variant="outline" onClick={()=>setHistoryOpen(false)}>Fechar</Button></DialogFooter>
