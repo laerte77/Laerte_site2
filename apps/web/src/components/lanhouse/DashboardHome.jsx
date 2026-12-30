@@ -82,23 +82,17 @@ export default function DashboardHome(){
     if(r.debito_id)recebidoDebito.set(r.debito_id,(recebidoDebito.get(r.debito_id)||0)+valor);
    });
 
-   // Valores a receber: todos os débitos e serviços pendentes da organização.
+   // Valores a receber: histórico completo, sem considerar o filtro de período.
    const situacoesPendentes=['DEVENDO','PENDENTE','PARCIAL'];
-   const pendenteDebitos=debitos
-    .filter(d=>situacoesPendentes.includes(normalizar(d.status)))
+   const pendenteDebitos=debitos.filter(d=>situacoesPendentes.includes(normalizar(d.status)))
     .reduce((total,d)=>total+Math.max(0,Number(d.valor||0)-(recebidoDebito.get(d.id)||0)),0);
-
-   const pendenteServicos=(allServRes.data||[])
-    .filter(s=>situacoesPendentes.includes(normalizar(s.status_financeiro)))
+   const pendenteServicos=(allServRes.data||[]).filter(s=>situacoesPendentes.includes(normalizar(s.status_financeiro)))
     .reduce((total,s)=>total+Math.max(0,Number(s.valor||0)-(recebidoServico.get(s.id)||0)),0);
-
    const aReceber=pendenteDebitos+pendenteServicos;
 
-   // Clientes com débito: registros manuais e serviços com saldo pendente.
    const clientesComDebito=new Set();
    debitos.filter(d=>situacoesPendentes.includes(normalizar(d.status))&&Number(d.valor||0)-(recebidoDebito.get(d.id)||0)>0.009)
     .forEach(d=>{const nome=normalizar(d.cliente);if(nome)clientesComDebito.add(nome)});
-
    serv.forEach(s=>{
     if(Number(s.valor||0)-(recebidoServico.get(s.id)||0)>0.009){
      const nome=s.lm_clientes?.nome||s.cliente||s.cliente_id;
@@ -115,27 +109,25 @@ export default function DashboardHome(){
    const saldo=entradas-despesas-dizimosPeriodo;
    const saldoGeral=soma(recebimentos)+soma(pagosAntigos)-soma(allDespRes.data||[])-totalDizimos;
 
-   // Rankings: somente recebimentos ligados a lançamentos de serviços.
+   // Rankings: somente recebimentos de serviços dentro do período selecionado.
    const servicosPorId=new Map((allServRes.data||[]).map(s=>[s.id,s]));
    const clientesMap=new Map(),servicosMap=new Map();
-
-   recebimentos.forEach(r=>{
+   recebimentosPeriodo.forEach(r=>{
     if(!r.lanc_servico_id)return;
-    const servicoLancado=servicosPorId.get(r.lanc_servico_id);
-    if(!servicoLancado)return;
+    const lancamento=servicosPorId.get(r.lanc_servico_id);
+    if(!lancamento)return;
     const valor=Number(r.valor)||0;
-    const cliente=String(servicoLancado.lm_clientes?.nome||servicoLancado.cliente||'Outros').trim()||'Outros';
-    const servico=String(servicoLancado.lm_servicos?.servico||'Outros').trim()||'Outros';
+    const cliente=String(lancamento.lm_clientes?.nome||lancamento.cliente||'Outros').trim()||'Outros';
+    const servico=String(lancamento.lm_servicos?.servico||'Outros').trim()||'Outros';
     clientesMap.set(cliente,(clientesMap.get(cliente)||0)+valor);
     servicosMap.set(servico,(servicosMap.get(servico)||0)+valor);
    });
-
    const topClientes=[...clientesMap.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5);
    const topServicos=[...servicosMap.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5);
+
    const entradasChart=months.map(name=>({name,Entradas:0}));
    const despesasChart=months.map(name=>({name,Despesas:0}));
-
-   [...recebimentosPeriodo,...pagosAno.filter(i=>i.data>=start&&i.data<=end)].forEach(i=>{
+   [...recebimentosPeriodo,...pagosPeriodo].forEach(i=>{
     const m=getMonth(i.data);
     if(m>=0&&m<12)entradasChart[m].Entradas+=Number(i.valor||0);
    });
