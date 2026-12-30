@@ -59,7 +59,6 @@ export default function LancamentoServicos(){
 
  const filtered=useMemo(()=>!searchTerm.trim()?servicosLancados:servicosLancados.filter(i=>(i.lm_servicos?.servico||'').toLowerCase().includes(searchTerm.toLowerCase())||(i.lm_clientes?.nome||i.cliente||'').toLowerCase().includes(searchTerm.toLowerCase())),[searchTerm,servicosLancados]);
 
- // Busca os recebimentos dos serviços que passaram pelos filtros.
  const[recebimentosPorServico,setRecebimentosPorServico]=useState({});
 
  useEffect(()=>{
@@ -77,42 +76,31 @@ export default function LancamentoServicos(){
    .in('lanc_servico_id',ids)
    .then(({data,error})=>{
     if(!active)return;
-
     if(error){
      console.error('[Serviços] Erro ao carregar recebimentos:',error);
      setRecebimentosPorServico({});
      return;
     }
-
     const totals={};
-
     (data||[]).forEach(item=>{
      const id=item.lanc_servico_id;
      totals[id]=(totals[id]||0)+Number(item.valor||0);
     });
-
     setRecebimentosPorServico(totals);
    });
 
   return()=>{active=false};
  },[user?.id,filtered]);
 
- // O recebimento acompanha o mês do serviço, não o mês em que o pagamento aconteceu.
  const resumo=useMemo(()=>{
   let recebido=0,aReceber=0;
-
   filtered.forEach(item=>{
    const valor=Math.max(0,Number(item.valor||0));
    const totalRegistrado=Number(recebimentosPorServico[item.id]||0);
-
-   const valorRecebido=totalRegistrado>0
-    ?Math.min(totalRegistrado,valor)
-    :(item.status_financeiro==='PAGO'?valor:0);
-
+   const valorRecebido=totalRegistrado>0?Math.min(totalRegistrado,valor):(item.status_financeiro==='PAGO'?valor:0);
    recebido+=valorRecebido;
    aReceber+=Math.max(0,valor-valorRecebido);
   });
-
   return{
    registros:filtered.length,
    recebido,
@@ -134,18 +122,29 @@ export default function LancamentoServicos(){
    setOriginalFolhas(JSON.parse(JSON.stringify(folhas)));
    setFolhasConsumo(folhas);
   }else{
-   setEditingId(null);setFormData({...initial,data:todaySP()});setOriginalFolhas([]);setFolhasConsumo([]);
+   setEditingId(null);
+   setFormData({...initial,data:todaySP()});
+   setOriginalFolhas([]);
+   setFolhasConsumo([]);
   }
-  setSaving(false);setAddOpen(true);
+  setSaving(false);
+  setAddOpen(true);
  };
 
  const closeDialog=()=>{
   if(saving)return;
-  setAddOpen(false);setEditingId(null);setFormData({...initial,data:todaySP()});setFolhasConsumo([]);setOriginalFolhas([]);
+  setAddOpen(false);
+  setEditingId(null);
+  setFormData({...initial,data:todaySP()});
+  setFolhasConsumo([]);
+  setOriginalFolhas([]);
  };
 
  const resetAfterSave=()=>{
-  setEditingId(null);setFormData({...initial,data:todaySP()});setFolhasConsumo([]);setOriginalFolhas([]);
+  setEditingId(null);
+  setFormData({...initial,data:todaySP()});
+  setFolhasConsumo([]);
+  setOriginalFolhas([]);
  };
 
  const validate=()=>{
@@ -218,32 +217,19 @@ export default function LancamentoServicos(){
    if(editingId&&isOnline){
     const{data:recebidos,error:recError}=await supabase.from('lm_recebimentos').select('*').eq('lanc_servico_id',editingId).eq('user_id',user.id);
     if(recError)throw recError;
-
     const listaRecebimentos=recebidos||[];
     const totalRecebido=listaRecebimentos.reduce((s,r)=>s+Number(r.valor||0),0);
     const servicoAtual=servicosLancados.find(x=>x.id===editingId);
-
     if(!servicoAtual)throw new Error('Não foi possível localizar o serviço para edição. Atualize a página e tente novamente.');
-
     if(servicoAtual.status_financeiro!=='PAGO'&&formData.status_financeiro==='PAGO'&&totalRecebido===0)registrarRecebimentoNaEdicao=true;
-
     if(listaRecebimentos.length===1){
      const recebimento=listaRecebimentos[0];
      const recebimentoIntegral=Math.abs(Number(recebimento.valor||0)-Number(servicoAtual.valor||0))<0.01;
      if(recebimentoIntegral)recebimentoParaSincronizar=recebimento;
     }
-
-    if(totalRecebido>0&&formData.status_financeiro==='DEVENDO'){
-     throw new Error('Este serviço possui recebimentos registrados. Não é possível alterar seu status para DEVENDO enquanto houver pagamentos vinculados.');
-    }
-
-    if(totalRecebido>0&&valorNumerico!==Number(servicoAtual.valor||0)&&!recebimentoParaSincronizar){
-     throw new Error('Este serviço possui pagamentos parciais ou vários recebimentos. O valor não pode ser alterado para preservar o histórico financeiro.');
-    }
-
-    if(totalRecebido>0&&!recebimentoParaSincronizar&&(formData.data!==String(servicoAtual.data||'').slice(0,10)||formData.forma_pagamento!==(servicoAtual.forma_pagamento||''))){
-     throw new Error('Este serviço possui vários recebimentos. A data e a forma de pagamento não podem ser alteradas por esta tela.');
-    }
+    if(totalRecebido>0&&formData.status_financeiro==='DEVENDO')throw new Error('Este serviço possui recebimentos registrados. Não é possível alterar seu status para DEVENDO enquanto houver pagamentos vinculados.');
+    if(totalRecebido>0&&valorNumerico!==Number(servicoAtual.valor||0)&&!recebimentoParaSincronizar)throw new Error('Este serviço possui pagamentos parciais ou vários recebimentos. O valor não pode ser alterado para preservar o histórico financeiro.');
+    if(totalRecebido>0&&!recebimentoParaSincronizar&&(formData.data!==String(servicoAtual.data||'').slice(0,10)||formData.forma_pagamento!==(servicoAtual.forma_pagamento||'')))throw new Error('Este serviço possui vários recebimentos. A data e a forma de pagamento não podem ser alteradas por esta tela.');
    }
 
    const usaFolhas=!!selectedServico?.usa_folha;
@@ -253,7 +239,8 @@ export default function LancamentoServicos(){
    if(usaFolhas&&folhasConsumo.length){
     if(isOnline){
      const resultado=await prepararCustosFolhas(folhasConsumo,originalFolhas,!!editingId,formData.data);
-     folhasParaSalvar=resultado.folhas;custosPendentes=resultado.semCusto;
+     folhasParaSalvar=resultado.folhas;
+     custosPendentes=resultado.semCusto;
     }else{
      folhasParaSalvar=folhasConsumo.map(f=>{
       if(f.e_rascunho||!f.tipo_folha||Number(f.quantidade)<=0)return f;
@@ -284,25 +271,17 @@ export default function LancamentoServicos(){
      toast({title:'Offline',description:'Edição offline não permitida.',variant:'destructive'});
      return;
     }
-
     if(editingId){
      const servicoAnterior=servicosLancados.find(x=>x.id===editingId);
      const{error}=await supabase.from('lm_lanc_servicos').update(payload).eq('id',editingId).eq('user_id',user.id);
      if(error)throw error;
-
      try{
       if(recebimentoParaSincronizar){
-       const{error:recUpdateError}=await supabase.from('lm_recebimentos').update({
-        data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento
-       }).eq('id',recebimentoParaSincronizar.id).eq('user_id',user.id);
+       const{error:recUpdateError}=await supabase.from('lm_recebimentos').update({data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento}).eq('id',recebimentoParaSincronizar.id).eq('user_id',user.id);
        if(recUpdateError)throw recUpdateError;
       }
-
       if(registrarRecebimentoNaEdicao){
-       const{error:recInsertError}=await supabase.from('lm_recebimentos').insert({
-        user_id:user.id,lanc_servico_id:editingId,data:formData.data,
-        valor:valorNumerico,forma_pagamento:formData.forma_pagamento
-       });
+       const{error:recInsertError}=await supabase.from('lm_recebimentos').insert({user_id:user.id,lanc_servico_id:editingId,data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento});
        if(recInsertError)throw recInsertError;
       }
      }catch(recError){
@@ -318,24 +297,20 @@ export default function LancamentoServicos(){
      const{data:novoServico,error}=await supabase.from('lm_lanc_servicos').insert(payload).select('id').single();
      if(error)throw error;
      if(formData.status_financeiro==='PAGO'){
-      const{error:recError}=await supabase.from('lm_recebimentos').insert({
-       user_id:user.id,lanc_servico_id:novoServico.id,data:formData.data,
-       valor:valorNumerico,forma_pagamento:formData.forma_pagamento
-      });
+      const{error:recError}=await supabase.from('lm_recebimentos').insert({user_id:user.id,lanc_servico_id:novoServico.id,data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento});
       if(recError){
        await supabase.from('lm_lanc_servicos').delete().eq('id',novoServico.id).eq('user_id',user.id);
        throw recError;
       }
      }
     }
-
     toast(custosPendentes.length
      ?{title:'Serviço registrado com custo pendente',description:`Confira o cadastro ou as compras destas folhas: ${custosPendentes.join(', ')}.`,variant:'destructive'}
      :{title:'Sucesso',description:editingId?'Serviço atualizado.':'Serviço registrado.'});
     await refresh();
    }
-
-   resetAfterSave();setAddOpen(false);
+   resetAfterSave();
+   setAddOpen(false);
   }catch(e){
    console.error('Falha ao salvar lançamento de serviço:',e);
    toast({title:'Erro ao salvar',description:e.message||'Não foi possível salvar o serviço.',variant:'destructive'});
@@ -345,28 +320,17 @@ export default function LancamentoServicos(){
  };
 
  const remove=async id=>{
-  if(!isOnline){
-   toast({title:'Offline',description:'Exclusão offline não permitida.',variant:'destructive'});
-   return;
-  }
-  if(!user?.id){
-   toast({title:'Sessão inválida',description:'Entre novamente no sistema.',variant:'destructive'});
-   return;
-  }
-
+  if(!isOnline){toast({title:'Offline',description:'Exclusão offline não permitida.',variant:'destructive'});return}
+  if(!user?.id){toast({title:'Sessão inválida',description:'Entre novamente no sistema.',variant:'destructive'});return}
   try{
    const{data:recebimentos,error:consultaError}=await supabase.from('lm_recebimentos').select('*').eq('lanc_servico_id',id).eq('user_id',user.id);
    if(consultaError)throw consultaError;
-
    const vinculados=recebimentos||[];
-
    if(vinculados.length){
     const{error:exclusaoRecebimentosError}=await supabase.from('lm_recebimentos').delete().eq('lanc_servico_id',id).eq('user_id',user.id);
     if(exclusaoRecebimentosError)throw exclusaoRecebimentosError;
    }
-
    const{error:exclusaoServicoError}=await supabase.from('lm_lanc_servicos').delete().eq('id',id).eq('user_id',user.id);
-
    if(exclusaoServicoError){
     if(vinculados.length){
      const{error:restauracaoError}=await supabase.from('lm_recebimentos').insert(vinculados);
@@ -374,7 +338,6 @@ export default function LancamentoServicos(){
     }
     throw exclusaoServicoError;
    }
-
    toast({title:'Serviço excluído',description:vinculados.length?'O serviço e seu recebimento vinculado foram removidos.':'O serviço foi removido com sucesso.'});
    await refresh();
   }catch(e){
@@ -384,10 +347,7 @@ export default function LancamentoServicos(){
  };
 
  const exportar=()=>{
-  if(!filtered.length){
-   toast({title:'Aviso',description:'Nenhum dado para exportar.',variant:'destructive'});
-   return;
-  }
+  if(!filtered.length){toast({title:'Aviso',description:'Nenhum dado para exportar.',variant:'destructive'});return}
   const data=filtered.map(i=>({DATA:dateBR(i.data),SERVIÇO:i.lm_servicos?.servico||'N/A',CLIENTE:i.lm_clientes?.nome||i.cliente||'-','FOLHAS GASTAS':folhasText(i.folhas_gastas),STATUS:i.status_financeiro||'PAGO',PAGAMENTO:i.forma_pagamento||'-',VALOR:Number(i.valor||0)}));
   const ws=XLSX.utils.json_to_sheet(data),wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'Serviços');
@@ -459,6 +419,7 @@ export default function LancamentoServicos(){
       <div className="space-y-2"><Label>Data *</Label><Input type="date" value={formData.data} onChange={e=>setFormData(p=>({...p,data:e.target.value}))} required disabled={saving} className="h-11 rounded-xl bg-input"/></div>
       <div className="space-y-2"><Label>Valor (R$) *</Label><Input type="text" inputMode="numeric" autoComplete="off" value={formData.valor} onChange={e=>setFormData(p=>({...p,valor:moneyInput(e.target.value)}))} required disabled={saving} placeholder="R$ 0,00" className="h-11 rounded-xl bg-input tabular-nums"/></div>
      </div>
+
      <div className="space-y-2">
       <Label>Tipo do Serviço *</Label>
       <Select value={formData.servico_id} onValueChange={v=>setFormData(p=>({...p,servico_id:v}))} disabled={saving}>
@@ -467,9 +428,24 @@ export default function LancamentoServicos(){
       </Select>
       {selectedServico?.usa_folha&&<Alert className="border-cyan-500/30 bg-cyan-500/10"><AlertTriangle className="h-4 w-4"/><AlertDescription>As folhas utilizadas serão registradas junto ao serviço. A falta de estoque não impede o lançamento.</AlertDescription></Alert>}
      </div>
-     <div className="space-y-2"><Label>Cliente *</Label><Select value={formData.cliente_id} onValueChange={v=>setFormData(p=>({...p,cliente_id:v}))} disabled={saving}><SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue placeholder="Selecione o cliente"/></SelectTrigger><SelectContent><ScrollArea className="h-48">{clientesOpcoes.map(c=><SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</ScrollArea></Select></div>
+
+     {/* Campo Cliente corrigido */}
+     <div className="space-y-2">
+      <Label>Cliente *</Label>
+      <Select value={formData.cliente_id} onValueChange={v=>setFormData(p=>({...p,cliente_id:v}))} disabled={saving}>
+       <SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue placeholder="Selecione o cliente"/></SelectTrigger>
+       <SelectContent>
+        <ScrollArea className="h-48">
+         {clientesOpcoes.map(c=><SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}
+        </ScrollArea>
+       </SelectContent>
+      </Select>
+     </div>
+
      <div className="space-y-2"><Label>Status do pagamento *</Label><Select value={formData.status_financeiro} onValueChange={v=>setFormData(p=>({...p,status_financeiro:v,forma_pagamento:v==='DEVENDO'?'':p.forma_pagamento}))} disabled={saving}><SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue placeholder="Selecione o status"/></SelectTrigger><SelectContent><SelectItem value="PAGO">Pago</SelectItem><SelectItem value="DEVENDO">Devendo</SelectItem></SelectContent></Select></div>
+
      {formData.status_financeiro==='PAGO'&&<div className="space-y-2"><Label>Forma de Pagamento *</Label><Select value={formData.forma_pagamento} onValueChange={v=>setFormData(p=>({...p,forma_pagamento:v}))} disabled={saving}><SelectTrigger className="h-11 rounded-xl bg-input"><SelectValue placeholder="Selecione o pagamento"/></SelectTrigger><SelectContent>{['Dinheiro','PIX','Cartão de Crédito','Cartão de Débito'].map(x=><SelectItem key={x} value={x}>{x}</SelectItem>)}</SelectContent></Select></div>}
+
      {selectedServico?.usa_folha&&<div className="space-y-2 border-t border-border pt-4"><FolhasTable folhas={folhasConsumo} setFolhas={setFolhasConsumo} tiposFolha={tiposFolha} estoqueAtual={estoqueAtual} disabled={saving}/></div>}
     </form>
    </ModalLancamentoPadrao>
@@ -526,4 +502,3 @@ export default function LancamentoServicos(){
   </motion.div>
  );
 }
-
