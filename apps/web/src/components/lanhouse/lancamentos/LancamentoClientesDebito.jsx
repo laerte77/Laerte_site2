@@ -29,8 +29,7 @@ const fetchAll=async query=>{
  while(true){
   const{data,error}=await query.range(from,from+PAGE_SIZE-1);
   if(error)throw error;
-  const page=data||[];
-  rows.push(...page);
+  const page=data||[];rows.push(...page);
   if(page.length<PAGE_SIZE)break;
   from+=PAGE_SIZE;
  }
@@ -45,7 +44,7 @@ export default function LancamentoClientesDebito(){
  const[items,setItems]=useState([]),[recebimentos,setRecebimentos]=useState([]);
  const[clientes,setClientes]=useState([]),[servicos,setServicos]=useState([]);
  const[loading,setLoading]=useState(true),[search,setSearch]=useState('');
- const[month,setMonth]=useState('all'),[year,setYear]=useState(String(new Date().getFullYear()));
+ const[month,setMonth]=useState('all'),[year,setYear]=useState(hoje().slice(0,4));
  const[formOpen,setFormOpen]=useState(false),[paymentOpen,setPaymentOpen]=useState(false);
  const[current,setCurrent]=useState(null),[deleteItem,setDeleteItem]=useState(null);
  const[payment,setPayment]=useState({data:hoje(),valor:'',forma_pagamento:'PIX'});
@@ -55,9 +54,7 @@ export default function LancamentoClientesDebito(){
  const fetchData=useCallback(async()=>{
   const requestId=++requestRef.current;
   if(organizationLoading)return;
-  if(!user?.id||!organizationId){
-   setItems([]);setRecebimentos([]);setClientes([]);setServicos([]);setLoading(false);return;
-  }
+  if(!user?.id||!organizationId){setItems([]);setRecebimentos([]);setClientes([]);setServicos([]);setLoading(false);return}
   setLoading(true);
   try{
    const[a,b,c,d,e,f]=await Promise.all([
@@ -72,8 +69,7 @@ export default function LancamentoClientesDebito(){
    const manuais=a.map(x=>({...x,origem:'debito',nome_cliente:x.cliente,nome_servico:x.servico,valor:Number(x.valor||0)}));
    const individuais=b.map(x=>({...x,origem:'servico',nome_cliente:x.lm_clientes?.nome||x.cliente,nome_servico:x.lm_servicos?.servico||'Serviço',valor:Number(x.valor||0)}));
    const agrupados=c.map(x=>({...x,origem:'agrupado',nome_cliente:x.cliente,nome_servico:'Lançamento com vários serviços',valor:Number(x.valor_total||0)}));
-   setItems([...manuais,...individuais,...agrupados]);
-   setRecebimentos(d);setClientes(e);setServicos(f);
+   setItems([...manuais,...individuais,...agrupados]);setRecebimentos(d);setClientes(e);setServicos(f);
   }catch(e){
    if(requestId!==requestRef.current)return;
    console.error('[Clientes com Débito]',e);
@@ -81,14 +77,11 @@ export default function LancamentoClientesDebito(){
   }finally{if(requestId===requestRef.current)setLoading(false)}
  },[user?.id,isAdmin,organizationId,organizationLoading,toast]);
 
- useEffect(()=>{
-  fetchData();
-  return()=>{requestRef.current++};
- },[fetchData]);
+ useEffect(()=>{fetchData();return()=>{requestRef.current++}},[fetchData]);
 
  useEffect(()=>{
   if(organizationLoading||!user?.id||!organizationId)return;
-  const ch=supabase.channel(`debitos_${user.id}_${organizationId}`)
+  const ch=supabase.channel(`debitos_${organizationId}`)
    .on('postgres_changes',{event:'*',schema:'public',table:'lm_clientes_debito',filter:`organizacao_id=eq.${organizationId}`},fetchData)
    .on('postgres_changes',{event:'*',schema:'public',table:'lm_lanc_servicos',filter:`organizacao_id=eq.${organizationId}`},fetchData)
    .on('postgres_changes',{event:'*',schema:'public',table:'lm_lancamentos_servicos',filter:`organizacao_id=eq.${organizationId}`},fetchData)
@@ -97,15 +90,10 @@ export default function LancamentoClientesDebito(){
   return()=>supabase.removeChannel(ch);
  },[user?.id,organizationId,organizationLoading,fetchData]);
 
- const totalRecebido=item=>recebimentos.filter(r=>
-  item.origem==='servico'?r.lanc_servico_id===item.id:
-  item.origem==='agrupado'?r.lancamento_servico_id===item.id:
-  r.debito_id===item.id
- ).reduce((s,r)=>s+Number(r.valor||0),0);
-
+ const totalRecebido=item=>recebimentos.filter(r=>item.origem==='servico'?r.lanc_servico_id===item.id:item.origem==='agrupado'?r.lancamento_servico_id===item.id:r.debito_id===item.id).reduce((s,r)=>s+Number(r.valor||0),0);
  const saldo=item=>Math.max(0,Number(item.valor||0)-totalRecebido(item));
  const status=item=>saldo(item)<=0.009?'PAGO':totalRecebido(item)>0?'PARCIAL':'DEVENDO';
- const years=[...new Set([...items.map(x=>String(x.data||'').slice(0,4)),String(new Date().getFullYear())])].sort((a,b)=>b.localeCompare(a));
+ const years=[...new Set([...items.map(x=>String(x.data||'').slice(0,4)),hoje().slice(0,4)])].sort((a,b)=>b.localeCompare(a));
 
  const filtered=useMemo(()=>items.filter(x=>{
   const dt=String(x.data||'').slice(0,10),q=search.toLowerCase();
@@ -119,23 +107,22 @@ export default function LancamentoClientesDebito(){
 
  const abrirCadastro=item=>{
   if(organizationLoading||!organizationId){toast({title:'Organização não disponível',description:'Aguarde a seleção da organização.',variant:'destructive'});return}
+  if(item&&item.organizacao_id!==organizationId){toast({title:'Registro de outra organização',description:'Não é possível editar este lançamento.',variant:'destructive'});return}
   setCurrent(item||null);
-  setForm(item?{data:item.data,cliente:item.cliente||'',servico:item.servico||'',valor:String(item.valor||'')}:{...vazio});
+  setForm(item?{data:item.data,cliente:item.cliente||'',servico:item.servico||'',valor:String(item.valor||'')}:{...vazio,data:hoje()});
   setFormOpen(true);
  };
 
  const salvarDebito=async()=>{
   if(organizationLoading||!user?.id||!organizationId){toast({title:'Organização não disponível',description:'Selecione uma organização antes de salvar.',variant:'destructive'});return}
-  if(!form.data||!form.cliente||!form.servico||!Number(form.valor)||Number(form.valor)<=0){
-   toast({title:'Campos obrigatórios',description:'Preencha os dados e informe um valor válido.',variant:'destructive'});return;
-  }
+  if(!form.data||!form.cliente||!form.servico||!Number(form.valor)||Number(form.valor)<=0){toast({title:'Campos obrigatórios',description:'Preencha os dados e informe um valor válido.',variant:'destructive'});return}
   try{
    if(current&&(current.organizacao_id!==organizationId||totalRecebido(current)>0&&Number(form.valor)!==Number(current.valor))){
     toast({title:'Alteração bloqueada',description:current.organizacao_id!==organizationId?'O registro não pertence à organização ativa.':'Este débito já possui recebimentos. Não é permitido alterar seu valor.',variant:'destructive'});return;
    }
    const payload={data:form.data,cliente:form.cliente,servico:form.servico,valor:Number(form.valor),user_id:user.id,organizacao_id:organizationId};
    const q=current
-    ?supabase.from('lm_clientes_debito').update(payload).eq('id',current.id).eq('user_id',user.id).eq('organizacao_id',organizationId)
+    ?supabase.from('lm_clientes_debito').update(payload).eq('id',current.id).eq('organizacao_id',organizationId)
     :supabase.from('lm_clientes_debito').insert({...payload,status:'DEVENDO'});
    const{error}=await q;
    if(error)throw error;
@@ -146,28 +133,16 @@ export default function LancamentoClientesDebito(){
 
  const abrirPagamento=item=>{
   if(organizationLoading||!organizationId||item.organizacao_id!==organizationId){toast({title:'Organização não disponível',description:'O registro não pertence à organização ativa.',variant:'destructive'});return}
-  setCurrent(item);
-  setPayment({data:hoje(),valor:saldo(item).toFixed(2),forma_pagamento:'PIX'});
-  setPaymentOpen(true);
+  setCurrent(item);setPayment({data:hoje(),valor:saldo(item).toFixed(2),forma_pagamento:'PIX'});setPaymentOpen(true);
  };
 
  const salvarPagamento=async()=>{
-  if(organizationLoading||!user?.id||!organizationId||!current||current.organizacao_id!==organizationId){
-   toast({title:'Organização não disponível',description:'Não foi possível confirmar a organização do registro.',variant:'destructive'});return;
-  }
+  if(organizationLoading||!user?.id||!organizationId||!current||current.organizacao_id!==organizationId){toast({title:'Organização não disponível',description:'Não foi possível confirmar a organização do registro.',variant:'destructive'});return}
   const valor=Number(String(payment.valor).replace(',','.'));
-  if(!payment.data||!Number.isFinite(valor)||valor<=0||!payment.forma_pagamento){
-   toast({title:'Dados inválidos',description:'Informe data, valor e forma de pagamento.',variant:'destructive'});return;
-  }
-  if(valor>saldo(current)+0.009){
-   toast({title:'Valor acima do saldo',description:`O saldo restante é ${BRL.format(saldo(current))}.`,variant:'destructive'});return;
-  }
+  if(!payment.data||!Number.isFinite(valor)||valor<=0||!payment.forma_pagamento){toast({title:'Dados inválidos',description:'Informe data, valor e forma de pagamento.',variant:'destructive'});return}
+  if(valor>saldo(current)+0.009){toast({title:'Valor acima do saldo',description:`O saldo restante é ${BRL.format(saldo(current))}.`,variant:'destructive'});return}
   try{
-   const payload={user_id:current.user_id||user.id,organizacao_id:organizationId,data:payment.data,valor,forma_pagamento:payment.forma_pagamento,...(
-    current.origem==='servico'?{lanc_servico_id:current.id}:
-    current.origem==='agrupado'?{lancamento_servico_id:current.id}:
-    {debito_id:current.id}
-   )};
+   const payload={user_id:user.id,organizacao_id:organizationId,data:payment.data,valor,forma_pagamento:payment.forma_pagamento,...(current.origem==='servico'?{lanc_servico_id:current.id}:current.origem==='agrupado'?{lancamento_servico_id:current.id}:{debito_id:current.id})};
    const{error}=await supabase.from('lm_recebimentos').insert(payload);
    if(error)throw error;
    toast({title:'Pagamento registrado',description:'O saldo e o status serão atualizados automaticamente.'});
@@ -176,25 +151,16 @@ export default function LancamentoClientesDebito(){
  };
 
  const abrirHistorico=item=>{setHistoryItem(item);setHistoryOpen(true)};
- const historico=historyItem?recebimentos.filter(r=>
-  historyItem.origem==='servico'?r.lanc_servico_id===historyItem.id:
-  historyItem.origem==='agrupado'?r.lancamento_servico_id===historyItem.id:
-  r.debito_id===historyItem.id
- ):[];
+ const historico=historyItem?recebimentos.filter(r=>historyItem.origem==='servico'?r.lanc_servico_id===historyItem.id:historyItem.origem==='agrupado'?r.lancamento_servico_id===historyItem.id:r.debito_id===historyItem.id):[];
 
  const remover=async()=>{
-  if(!deleteItem||!user?.id||!organizationId||deleteItem.organizacao_id!==organizationId){
-   toast({title:'Organização não disponível',description:'Não foi possível confirmar a organização do registro.',variant:'destructive'});return;
-  }
-  if(deleteItem.origem==='agrupado'){
-   toast({title:'Exclusão bloqueada',description:'Exclua ou estorne o lançamento pela tela de serviços, preservando o histórico financeiro.',variant:'destructive'});setDeleteItem(null);return;
-  }
+  if(!deleteItem||!user?.id||!organizationId||deleteItem.organizacao_id!==organizationId){toast({title:'Organização não disponível',description:'Não foi possível confirmar a organização do registro.',variant:'destructive'});return}
+  if(deleteItem.origem==='agrupado'){toast({title:'Exclusão bloqueada',description:'Exclua ou estorne o lançamento pela tela de serviços, preservando o histórico financeiro.',variant:'destructive'});setDeleteItem(null);return}
   try{
    const tabela=deleteItem.origem==='servico'?'lm_lanc_servicos':'lm_clientes_debito';
-   const{error}=await supabase.from(tabela).delete().eq('id',deleteItem.id).eq('user_id',user.id).eq('organizacao_id',organizationId);
+   const{error}=await supabase.from(tabela).delete().eq('id',deleteItem.id).eq('organizacao_id',organizationId);
    if(error)throw error;
-   toast({title:'Registro excluído'});
-   setDeleteItem(null);await fetchData();
+   toast({title:'Registro excluído'});setDeleteItem(null);await fetchData();
   }catch(e){toast({title:'Não foi possível excluir',description:e.message,variant:'destructive'})}
  };
 
@@ -218,23 +184,17 @@ export default function LancamentoClientesDebito(){
    <div className="flex flex-wrap gap-2">
     <Select value={month} onValueChange={setMonth}><SelectTrigger className="w-[145px]"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">Todos os meses</SelectItem>{meses.map((m,i)=><SelectItem key={i} value={String(i)}>{m}</SelectItem>)}</SelectContent></Select>
     <Select value={year} onValueChange={setYear}><SelectTrigger className="w-[110px]"><SelectValue/></SelectTrigger><SelectContent>{years.map(y=><SelectItem key={y} value={y}>{y}</SelectItem>)}</SelectContent></Select>
-    <Button variant="outline" onClick={()=>{setSearch('');setMonth('all');setYear(String(new Date().getFullYear()))}}><RotateCcw className="mr-2 h-4 w-4"/>Limpar</Button>
+    <Button variant="outline" onClick={()=>{setSearch('');setMonth('all');setYear(hoje().slice(0,4))}}><RotateCcw className="mr-2 h-4 w-4"/>Limpar</Button>
    </div>
   </div></CardContent></Card>
 
   <Card><CardHeader><CardTitle className="text-base">Pendências e recebimentos</CardTitle></CardHeader><CardContent className="p-0"><div className="overflow-x-auto">
    <Table><TableHeader className="bg-secondary/70"><TableRow><TableHead>Data</TableHead><TableHead>Cliente</TableHead><TableHead>Serviço</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Valor</TableHead><TableHead className="text-right">Recebido</TableHead><TableHead className="text-right">Saldo</TableHead><TableHead className="text-right">Ações</TableHead></TableRow></TableHeader>
     <TableBody>
-     {loading||organizationLoading?<TableRow><TableCell colSpan={8} className="py-12 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin"/></TableCell></TableRow>
-     :!filtered.length?<TableRow><TableCell colSpan={8} className="py-12 text-center text-muted-foreground"><UserX className="mx-auto mb-2 h-8 w-8"/>Nenhuma pendência encontrada.</TableCell></TableRow>
-     :filtered.map(x=><TableRow key={`${x.origem}-${x.id}`}>
-      <TableCell>{dataBR(x.data)}</TableCell>
-      <TableCell className="font-semibold">{x.nome_cliente||x.cliente||'—'}</TableCell>
+     {loading||organizationLoading?<TableRow><TableCell colSpan={8} className="py-12 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin"/></TableCell></TableRow>:!filtered.length?<TableRow><TableCell colSpan={8} className="py-12 text-center text-muted-foreground"><UserX className="mx-auto mb-2 h-8 w-8"/>Nenhuma pendência encontrada.</TableCell></TableRow>:filtered.map(x=><TableRow key={`${x.origem}-${x.id}`}>
+      <TableCell>{dataBR(x.data)}</TableCell><TableCell className="font-semibold">{x.nome_cliente||x.cliente||'—'}</TableCell>
       <TableCell>{x.origem==='agrupado'?<span className="inline-flex items-center gap-1"><Layers className="h-3.5 w-3.5"/>Vários serviços</span>:x.nome_servico||'—'}</TableCell>
-      <TableCell>{badge(status(x))}</TableCell>
-      <TableCell className="text-right">{BRL.format(Number(x.valor)||0)}</TableCell>
-      <TableCell className="text-right text-green-400">{BRL.format(totalRecebido(x))}</TableCell>
-      <TableCell className="text-right font-bold text-red-400">{BRL.format(saldo(x))}</TableCell>
+      <TableCell>{badge(status(x))}</TableCell><TableCell className="text-right">{BRL.format(Number(x.valor)||0)}</TableCell><TableCell className="text-right text-green-400">{BRL.format(totalRecebido(x))}</TableCell><TableCell className="text-right font-bold text-red-400">{BRL.format(saldo(x))}</TableCell>
       <TableCell><div className="flex justify-end gap-1">
        {saldo(x)>0.009&&<Button size="sm" onClick={()=>abrirPagamento(x)} style={{background:C}} className="text-slate-950"><Wallet className="mr-1 h-4 w-4"/>Receber</Button>}
        <Button variant="ghost" size="icon" onClick={()=>abrirHistorico(x)} title="Histórico"><History className="h-4 w-4"/></Button>
@@ -246,7 +206,7 @@ export default function LancamentoClientesDebito(){
    </Table>
   </div></CardContent></Card>
 
-  <Dialog open={formOpen} onOpenChange={setFormOpen}><DialogContent className="bg-card sm:max-w-[520px]"><DialogHeader><DialogTitle>{current?'Editar débito manual':'Novo débito manual'}</DialogTitle></DialogHeader>
+  <Dialog open={formOpen} onOpenChange={v=>{if(v)setFormOpen(true);else{setFormOpen(false);setCurrent(null)}}}><DialogContent className="bg-card sm:max-w-[520px]"><DialogHeader><DialogTitle>{current?'Editar débito manual':'Novo débito manual'}</DialogTitle></DialogHeader>
    <div className="space-y-4">
     <div className="grid grid-cols-2 gap-3"><div><Label>Data</Label><Input type="date" value={form.data} onChange={e=>setForm(p=>({...p,data:e.target.value}))}/></div><div><Label>Valor</Label><Input type="number" min="0.01" step="0.01" value={form.valor} onChange={e=>setForm(p=>({...p,valor:e.target.value}))}/></div></div>
     <div><Label>Cliente</Label><Select value={form.cliente} onValueChange={v=>setForm(p=>({...p,cliente:v}))}><SelectTrigger><SelectValue placeholder="Selecione"/></SelectTrigger><SelectContent><ScrollArea className="h-48">{clientes.map(c=><SelectItem key={c.nome} value={c.nome}>{c.nome}</SelectItem>)}</ScrollArea></SelectContent></Select></div>
@@ -272,10 +232,6 @@ export default function LancamentoClientesDebito(){
    <DialogFooter><Button variant="outline" onClick={()=>setHistoryOpen(false)}>Fechar</Button></DialogFooter>
   </DialogContent></Dialog>
 
-  <AlertDialog open={!!deleteItem} onOpenChange={v=>{if(!v)setDeleteItem(null)}}>
-   <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Excluir registro?</AlertDialogTitle><AlertDialogDescription>Se houver recebimentos vinculados, o banco impedirá a exclusão.</AlertDialogDescription></AlertDialogHeader>
-    <AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={remover} className="bg-red-600">Excluir</AlertDialogAction></AlertDialogFooter>
-   </AlertDialogContent>
-  </AlertDialog>
+  <AlertDialog open={!!deleteItem} onOpenChange={v=>{if(!v)setDeleteItem(null)}}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Excluir registro?</AlertDialogTitle><AlertDialogDescription>Se houver recebimentos vinculados, o banco impedirá a exclusão.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={remover} className="bg-red-600">Excluir</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
  </motion.div>;
 }
