@@ -91,7 +91,7 @@ export default function CadastroTiposFolhas(){
    const{error}=await q;
    if(error)throw error;
    toast({title:'Sucesso',description:editId?'Tipo de folha e vínculo atualizados.':'Tipo de folha cadastrado.'});
-   closeForm();await load();
+   await load();
   }catch(e){toast({title:'Erro ao salvar',description:e.message||'Não foi possível salvar.',variant:'destructive'})}
   finally{setSaving(false)}
  };
@@ -133,7 +133,7 @@ export default function CadastroTiposFolhas(){
     <Card className="border-border bg-card"><CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">Tipos vinculados ao estoque</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold">{data.filter(x=>x.insumo_id).length}</p></CardContent></Card>
    </div>
 
-   <ModalLancamentoPadrao open={open} onClose={closeForm} title={editId?'Editar Tipo de Folha':'Novo Tipo de Folha'} description="Cadastre o material e, se desejar, relacione-o a um insumo do estoque." icon={FileStack} theme="cyan" footer={<><Button type="button" variant="outline" onClick={closeForm}>Cancelar</Button><Button type="submit" form="f-folha" disabled={saving||organizationLoading} className="text-slate-950 hover:opacity-90" style={{background:C}}>{saving?'Salvando...':editId?'Salvar Alterações':'Salvar Tipo'}</Button></>}>
+   <ModalLancamentoPadrao open={open} onClose={closeForm} title={editId?'Editar Tipo de Folha':'Novo Tipo de Folha'} description="Cadastre o material e, se desejar, relacione-o a um insumo do estoque." icon={FileStack} theme="cyan" footer={<><Button type="button" variant="outline" onClick={closeForm} disabled={saving}>Cancelar</Button><Button type="submit" form="f-folha" disabled={saving||organizationLoading} className="text-slate-950 hover:opacity-90" style={{background:C}}>{saving?'Salvando...':editId?'Salvar Alterações':'Salvar Tipo'}</Button></>}>
     <form id="f-folha" onSubmit={save} className="space-y-5">
      <div className="space-y-2"><Label htmlFor="nome-folha">Nome do Tipo de Folha *</Label><Input id="nome-folha" value={nome} onChange={e=>setNome(e.target.value)} placeholder="Ex.: PAPEL FOTOGRÁFICO 230G" className="h-11 rounded-xl bg-input" required/></div>
      <div className="space-y-2"><Label htmlFor="preco-folha">Custo unitário de referência (R$)</Label><Input id="preco-folha" type="number" min="0" step="0.000001" value={preco} onChange={e=>setPreco(e.target.value)} placeholder="0,00" className="h-11 rounded-xl bg-input"/><p className="text-xs text-muted-foreground">Uma compra válida anterior à data do uso terá prioridade sobre este custo.</p></div>
