@@ -15,7 +15,7 @@ export const normalizeString=str=>{
   .trim();
 };
 
-export const calculateGastoReal=async(userId,date,type,description=null)=>{
+export const calculateGastoReal=async(userId,date,type,description=null,organizationId=null)=>{
  if(!userId||!date||!type)return 0;
 
  try{
@@ -23,19 +23,28 @@ export const calculateGastoReal=async(userId,date,type,description=null)=>{
   const start=format(startOfMonth(dateObj),'yyyy-MM-dd');
   const end=format(endOfMonth(dateObj),'yyyy-MM-dd');
 
-  const query=type==='lanhouse'
-   ?supabase
+  let query;
+
+  if(type==='lanhouse'){
+   query=supabase
     .from('lm_lanc_despesas')
     .select('valor,lm_despesas!inner(despesa)')
-    .eq('user_id',userId)
     .gte('data',start)
-    .lte('data',end)
-   :supabase
+    .lte('data',end);
+
+   if(organizationId){
+    query=query.eq('organizacao_id',organizationId);
+   }else{
+    query=query.eq('user_id',userId);
+   }
+  }else{
+   query=supabase
     .from('despesas')
     .select('valor,despesa,categoria')
     .eq('user_id',userId)
     .gte('data',start)
     .lte('data',end);
+  }
 
   const{data,error}=await query;
   if(error)throw error;
