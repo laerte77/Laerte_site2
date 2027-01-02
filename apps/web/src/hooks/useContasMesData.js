@@ -1,4 +1,3 @@
-
 import {useState,useEffect,useCallback} from 'react';
 import {supabase} from '@/lib/customSupabaseClient';
 import {format,parseISO,isBefore,isToday,endOfMonth,setDate} from 'date-fns';
@@ -31,7 +30,6 @@ const distributeCents=(items,totalCents,getId,getWeight)=>{
  return result;
 };
 
-// Pagamento específico -> compra; por responsável -> grupo; geral -> rateio.
 const calcularRateioLancamentos=(compras,pagamentos)=>{
  const itens=(compras||[]).map(compra=>({
   compra,id:String(compra.id),
@@ -42,11 +40,8 @@ const calcularRateioLancamentos=(compras,pagamentos)=>{
  const porId=new Map(itens.map(x=>[x.id,x]));
  const pagamentosResponsavel=new Map();
  let saldoCompartilhado=0;
-
  (pagamentos||[]).forEach(p=>{
-  // Despesas só contam como pagamento de parcela quando possuem lançamento vinculado.
   if(p.origem==='despesa'&&!p.lancamento_id)return;
-
   const valor=Math.max(0,toCents(p.valor));
   if(!valor)return;
   if(p.lancamento_id){
@@ -61,7 +56,6 @@ const calcularRateioLancamentos=(compras,pagamentos)=>{
   }
   saldoCompartilhado+=valor;
  });
-
  pagamentosResponsavel.forEach((valor,responsavelId)=>{
   const grupo=itens.filter(x=>x.responsavel===responsavelId);
   const saldoGrupo=grupo.reduce((s,x)=>s+Math.max(0,x.total-x.pago),0);
@@ -73,7 +67,6 @@ const calcularRateioLancamentos=(compras,pagamentos)=>{
   });
   saldoCompartilhado+=Math.max(0,valor-valorAplicado);
  });
-
  const pendentes=itens.filter(x=>x.total>x.pago);
  const saldoPendente=pendentes.reduce((s,x)=>s+x.total-x.pago,0);
  const valorRatear=Math.min(saldoCompartilhado,saldoPendente);
@@ -82,11 +75,10 @@ const calcularRateioLancamentos=(compras,pagamentos)=>{
   const item=porId.get(id);
   if(item)item.pago+=centavos;
  });
-
  return new Map(itens.map(x=>[x.id,Math.min(x.total,x.pago)]));
 };
 
-export function useContasMesData(userId,month,year){
+export function useContasMesData(userId,month,year,organizationId){
  const[contasMes,setContasMes]=useState([]);
  const[loading,setLoading]=useState(true);
  const[error,setError]=useState(null);
@@ -94,24 +86,28 @@ export function useContasMesData(userId,month,year){
  const[cartoes,setCartoes]=useState([]);
 
  const fetchData=useCallback(async()=>{
-  if(!userId)return;
+  if(!userId||!organizationId){
+   setContasMes([]);
+   setPessoas([]);
+   setCartoes([]);
+   setError(null);
+   setLoading(false);
+   return;
+  }
   setLoading(true);
   setError(null);
-
   try{
    const target0=month-1;
    const startDate=format(new Date(year,target0,1),'yyyy-MM-dd');
    const endDate=format(endOfMonth(new Date(year,target0,1)),'yyyy-MM-dd');
 
-   // 1. Despesas previstas.
    const{data:previstas,error:previstasError}=await supabase
-    .from('despesas_previstas').select('*').eq('user_id',userId)
+    .from('despesas_previstas').select('*').eq('organizacao_id',organizationId)
     .gte('data_vencimento',startDate).lte('data_vencimento',endDate);
    if(previstasError)throw previstasError;
 
-   // 2. Despesas realizadas.
    const{data:reais,error:reaisError}=await supabase
-    .from('despesas').select('*').eq('user_id',userId)
+    .from('despesas').select('*').eq('organizacao_id',organizationId)
     .gte('data',startDate).lte('data',endDate);
    if(reaisError)throw reaisError;
 
@@ -119,35 +115,31 @@ export function useContasMesData(userId,month,year){
     normalize(r.forma_pagamento)==='credito'&&r.cartao_id
    ));
 
-   // 3. Pagamentos.
    const{data:pagamentos,error:pagamentosError}=await supabase
-    .from('pessoal_cartao_pagamentos').select('*').eq('user_id',userId)
+    .from('pessoal_cartao_pagamentos').select('*').eq('organizacao_id',organizationId)
     .gte('data',startDate).lte('data',endDate);
    if(pagamentosError)throw pagamentosError;
 
-   // 4. Cartões.
    const{data:listaCartoes,error:cartoesError}=await supabase
     .from('pessoal_cartoes')
     .select('id,nome,dia_fechamento,dia_vencimento')
-    .eq('user_id',userId);
+    .eq('organizacao_id',organizationId);
    if(cartoesError)throw cartoesError;
 
    const cartoesLista=listaCartoes||[];
    const cartoesMap=Object.fromEntries(cartoesLista.map(c=>[c.id,c]));
    setCartoes(cartoesLista);
 
-   // 5. Compras de cartão.
    const lancStart=format(new Date(year,target0-1,1),'yyyy-MM-dd');
    const lancEnd=format(new Date(year,target0+2,0),'yyyy-MM-dd');
    const{data:lancamentos,error:lancamentosError}=await supabase
-    .from('pessoal_cartao_lancamentos').select('*').eq('user_id',userId)
+    .from('pessoal_cartao_lancamentos').select('*').eq('organizacao_id',organizationId)
     .gte('data',lancStart).lte('data',lancEnd);
    if(lancamentosError)throw lancamentosError;
 
-   // 6. Pessoas e identificação do titular.
    const{data:usuarios,error:usuariosError}=await supabase
     .from('pessoal_cartao_usuarios')
-    .select('id,nome,parentesco').eq('user_id',userId)
+    .select('id,nome,parentesco').eq('organizacao_id',organizationId)
     .order('nome',{ascending:true});
    if(usuariosError)throw usuariosError;
 
@@ -157,9 +149,8 @@ export function useContasMesData(userId,month,year){
    const titularId=titular?.id||null;
    setPessoas(listaPessoas);
 
-   // 7. Faturas da competência.
    const{data:faturasComp,error:faturasCompError}=await supabase
-    .from('pessoal_faturas').select('*').eq('user_id',userId)
+    .from('pessoal_faturas').select('*').eq('organizacao_id',organizationId)
     .eq('mes',target0).eq('ano',year);
    if(faturasCompError)throw faturasCompError;
 
@@ -167,12 +158,11 @@ export function useContasMesData(userId,month,year){
    const faturaCompIds=(faturasComp||[]).map(f=>f.id).filter(Boolean);
    const pagamentosPorFaturaComp={};
 
-   // 8. Pagamentos individualizados das faturas.
    if(faturaCompIds.length){
     const{data:pagsComp,error:pagsCompError}=await supabase
      .from('pessoal_cartao_pagamentos')
      .select('fatura_id,valor,responsavel_id,lancamento_id,despesa_id,origem')
-     .in('fatura_id',faturaCompIds);
+     .eq('organizacao_id',organizationId).in('fatura_id',faturaCompIds);
     if(pagsCompError)throw pagsCompError;
     (pagsComp||[]).forEach(p=>{
      if(!pagamentosPorFaturaComp[p.fatura_id])pagamentosPorFaturaComp[p.fatura_id]=[];
@@ -181,28 +171,27 @@ export function useContasMesData(userId,month,year){
    }
 
    let faturasMap={},cartoesPagamentosMap={};
-
    if(pagamentos?.length){
     const faturaIds=[...new Set(pagamentos.map(p=>p.fatura_id).filter(Boolean))];
     if(faturaIds.length){
      const{data:faturas,error:faturasError}=await supabase
       .from('pessoal_faturas')
       .select('id,cartao_id,mes,ano,data_vencimento,status,data_pagamento')
-      .in('id',faturaIds);
+      .eq('organizacao_id',organizationId).in('id',faturaIds);
      if(faturasError)throw faturasError;
      faturasMap=Object.fromEntries((faturas||[]).map(f=>[f.id,f]));
 
      const cartaoIds=[...new Set((faturas||[]).map(f=>f.cartao_id).filter(Boolean))];
      if(cartaoIds.length){
       const{data:cartoesPag,error:cartoesPagError}=await supabase
-       .from('pessoal_cartoes').select('id,nome,bandeira').in('id',cartaoIds);
+       .from('pessoal_cartoes').select('id,nome,bandeira')
+       .eq('organizacao_id',organizationId).in('id',cartaoIds);
       if(cartoesPagError)throw cartoesPagError;
       cartoesPagamentosMap=Object.fromEntries((cartoesPag||[]).map(c=>[c.id,c]));
      }
     }
    }
 
-   // 9. Pagamentos efetivos por fatura.
    const pagamentosPorFatura={};
    (pagamentos||[]).forEach(p=>{
     if(!p.fatura_id||(p.origem==='despesa'&&!p.lancamento_id))return;
@@ -224,7 +213,6 @@ export function useContasMesData(userId,month,year){
     };
    });
 
-   // 10. Compras do cartão por competência.
    const compLancamentos=(lancamentos||[]).filter(l=>{
     const cartao=cartoesMap[l.cartao_id];
     if(!cartao)return false;
@@ -234,7 +222,6 @@ export function useContasMesData(userId,month,year){
 
    const cartoesComCompras=new Set(compLancamentos.map(l=>l.cartao_id));
    const rateioPorLancamento=new Map();
-
    (faturasComp||[]).forEach(fatura=>{
     const comprasDaFatura=compLancamentos.filter(l=>l.cartao_id===fatura.cartao_id);
     const pagamentosDaFatura=pagamentosPorFaturaComp[fatura.id]||[];
@@ -242,7 +229,6 @@ export function useContasMesData(userId,month,year){
     rateio.forEach((valor,id)=>rateioPorLancamento.set(id,valor));
    });
 
-   // 11. Montagem das compras do cartão.
    const entradasCartao=compLancamentos.map(l=>{
     const cartao=cartoesMap[l.cartao_id];
     const fatura=faturasCompMap[l.cartao_id];
@@ -251,17 +237,12 @@ export function useContasMesData(userId,month,year){
     let valorRealCentavos=rateioPorLancamento.get(String(l.id))??rateioPorLancamento.get(l.id)??0;
     const pagamentosDaFatura=fatura?(pagamentosPorFaturaComp[fatura.id]||[]):[];
     const pagamentosEfetivosDaFatura=pagamentosDaFatura.filter(p=>p.origem!=='despesa'||p.lancamento_id);
-
-    if(fatura&&fatura.status==='paga'&&pagamentosEfetivosDaFatura.length===0){
-     valorRealCentavos=installmentCents;
-    }
-
+    if(fatura&&fatura.status==='paga'&&pagamentosEfetivosDaFatura.length===0)valorRealCentavos=installmentCents;
     valorRealCentavos=Math.min(installmentCents,valorRealCentavos);
     const valorReal=fromCents(valorRealCentavos);
     let status='Pendente';
     if(valorRealCentavos>=installmentCents&&installmentCents>0)status='Pago';
     else if(valorRealCentavos>0)status='Pago Parcialmente';
-
     let dataVencimento=fatura?.data_vencimento||null;
     if(!dataVencimento&&cartao?.dia_vencimento){
      try{
@@ -269,17 +250,14 @@ export function useContasMesData(userId,month,year){
      }catch{dataVencimento=l.data;}
     }
     if(!dataVencimento)dataVencimento=l.data;
-
     if(valorRealCentavos===0&&status==='Pendente'){
      try{
       const venc=parseISO(dataVencimento);
       if(isBefore(venc,new Date())&&!isToday(venc))status='Atrasado';
      }catch{}
     }
-
     const responsavelNome=l.responsavel_id?usuariosMap[l.responsavel_id]?.nome||'':'';
     const desc=`${l.descricao} (${l.parcela_atual}/${l.parcelas})${responsavelNome?' — '+responsavelNome:''}`;
-
     return{
      id:`cartao-${l.id}`,real_id:l.id,
      responsavel_id:l.responsavel_id||null,
@@ -293,18 +271,13 @@ export function useContasMesData(userId,month,year){
     };
    });
 
-   // 12. Despesas previstas e despesas realizadas.
    const despesasJaVinculadas=new Set();
-
    const processedData=(previstas||[]).map(prevista=>{
     const valorPrevisto=Number(prevista.valor)||0;
     let valorReal=0,realDespesaId=null,origemReal=null;
-
-    // Despesa prevista sem responsável pertence ao titular.
     let responsavelId=prevista.responsavel_id||titularId;
     const descNorm=normalize(prevista.descricao);
 
-    // a) Correspondência direta pelo ID.
     if(prevista.matched_transaction_id){
      const matched=reaisParaPrevisoes.find(r=>r.id===prevista.matched_transaction_id);
      if(matched&&!despesasJaVinculadas.has(matched.id)){
@@ -316,7 +289,6 @@ export function useContasMesData(userId,month,year){
      }
     }
 
-    // b) Correspondência por descrição somente quando única.
     if(valorReal===0){
      const candidatas=reaisParaPrevisoes.filter(r=>
       normalize(r.despesa)===descNorm&&!despesasJaVinculadas.has(r.id)
@@ -331,7 +303,6 @@ export function useContasMesData(userId,month,year){
      }
     }
 
-    // c) Correspondência com pagamento geral de cartão.
     if(valorReal===0){
      const matchedCartao=realizadosCartao.find(rc=>{
       if(!rc.nome_cartao_norm)return false;
@@ -345,7 +316,6 @@ export function useContasMesData(userId,month,year){
      }
     }
 
-    // d) Compatibilidade com contas marcadas manualmente como pagas.
     if(valorReal===0&&prevista.status==='Pago'){
      valorReal=valorPrevisto;
      origemReal='manual';
@@ -354,7 +324,6 @@ export function useContasMesData(userId,month,year){
     const diferenca=valorPrevisto-valorReal;
     let calculatedStatus='Pendente';
     const vencimento=parseISO(prevista.data_vencimento);
-
     if(valorReal>=valorPrevisto&&valorPrevisto>0)calculatedStatus='Pago';
     else if(valorReal>0&&valorReal<valorPrevisto)calculatedStatus='Pago Parcialmente';
     else if(valorReal===0&&isBefore(vencimento,new Date())&&!isToday(vencimento))calculatedStatus='Atrasado';
@@ -380,13 +349,9 @@ export function useContasMesData(userId,month,year){
   }finally{
    setLoading(false);
   }
- },[userId,month,year]);
+ },[userId,month,year,organizationId]);
 
  useEffect(()=>{fetchData();},[fetchData]);
 
- return{
-  contasMes,loading,error,
-  refetch:fetchData,
-  pessoas,cartoes
- };
+ return{contasMes,loading,error,refetch:fetchData,pessoas,cartoes};
 }
