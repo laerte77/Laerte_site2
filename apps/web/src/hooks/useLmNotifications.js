@@ -1,8 +1,8 @@
-import {useCallback,useEffect,useState,useRef} from 'react';
-import {supabase} from '@/lib/customSupabaseClient';
-import {useAuth} from '@/contexts/SupabaseAuthContext';
-import {getAccessibleDataQuery} from '@/lib/dataAccessUtils';
-import {useEstoqueCalculation} from '@/hooks/useEstoqueCalculation';
+import{useCallback,useEffect,useState,useRef}from'react';
+import{supabase}from'@/lib/customSupabaseClient';
+import{useAuth}from'@/contexts/SupabaseAuthContext';
+import{getAccessibleDataQuery}from'@/lib/dataAccessUtils';
+import{useEstoqueCalculation}from'@/hooks/useEstoqueCalculation';
 
 const dateOnly=value=>{if(!value)return null;const[y,m,d]=String(value).slice(0,10).split('-').map(Number);return new Date(y,m-1,d)};
 const dateKey=value=>String(value||'').slice(0,10);
@@ -62,7 +62,7 @@ export function useLmNotifications(){
      if(days<0){title='Conta atrasada';message=`Vencida há ${Math.abs(days)} dia(s).`}
      else if(days===0){title='Conta vence hoje';message='O vencimento desta conta é hoje.'}
      else if([1,3,7].includes(days)){title='Conta próxima do vencimento';message=`Vence em ${days} dia(s).`}
-     if(title)alerts.push({id:`conta-${item.id}`,type:'conta',title,description:item.description,message,value:item.value,dueDate:item.dueDate,priority:days<=0?'alta':'media',route:'/lm-impressoes/dashboard/relatorios/despesas-previstas'});
+     if(title)alerts.push({id:`conta-${item.id}`,type:'conta',title,description:item.description,message,value:item.value,dueDate:item.dueDate,priority:days<=0?'alta':'media',route:'/lm-impressoes/dashboard/despesas-previstas-mes'});
     });
    });
 
@@ -122,3 +122,4 @@ export function useLmNotifications(){
 
  return{notifications,loading:loading||stockLoading||organizationLoading,count:notifications.length,refresh};
 }
+
