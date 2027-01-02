@@ -84,7 +84,7 @@ export default function CadastroInsumos(){
    const{error}=await query;
    if(error)throw error;
    toast({title:'Sucesso',description:editId?'Insumo atualizado.':'Insumo cadastrado.'});
-   closeForm();await load();
+   await load();
   }catch(e){
    toast({title:'Erro ao salvar insumo',description:e.message||'Não foi possível salvar.',variant:'destructive'});
   }finally{setSaving(false)}
@@ -143,3 +143,4 @@ export default function CadastroInsumos(){
   </table></div></CardContent></Card>
  </div>;
 }
+
