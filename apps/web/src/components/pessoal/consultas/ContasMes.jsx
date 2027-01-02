@@ -27,7 +27,8 @@ const MONTHS=[
 ];
 
 export default function ContasMes(){
- const{user}=useAuth();
+ const{user,activeOrganization,organizationLoading}=useAuth();
+ const organizationId=activeOrganization?.id||null;
  const currentDate=new Date();
 
  const[selectedMonth,setSelectedMonth]=useState(currentDate.getMonth()+1);
@@ -40,7 +41,7 @@ export default function ContasMes(){
  const[isModalOpen,setIsModalOpen]=useState(false);
 
  const{contasMes,loading,error,refetch,pessoas,cartoes}=useContasMesData(
-  user?.id,selectedMonth,selectedYear
+  user?.id,selectedMonth,selectedYear,organizationId
  );
 
  const years=useMemo(()=>{
@@ -52,7 +53,6 @@ export default function ContasMes(){
   'Todas',...new Set(contasMes.map(item=>item.categoria).filter(Boolean))
  ],[contasMes]);
 
- // Filtros combinados: categoria, status, pessoa e cartão.
  const filteredData=useMemo(()=>contasMes.filter(item=>
   (selectedCategory==='Todas'||item.categoria===selectedCategory)&&
   (selectedStatus==='Todos'||item.status===selectedStatus)&&
@@ -93,7 +93,6 @@ export default function ContasMes(){
    default:
     content=<Badge className="bg-[hsl(var(--status-pendente))] text-white"><Clock className="mr-1 h-3 w-3"/>Pendente</Badge>;
   }
-
   return(
    <div className="flex flex-col items-center gap-1">
     {content}
@@ -153,169 +152,151 @@ export default function ContasMes(){
       className="border-border hover:bg-blue-500/10" style={{color:BLUE}}>
       <Download className="mr-2 h-4 w-4"/>Exportar
      </Button>
-     <Button variant="outline" onClick={refetch} disabled={loading} className="border-border">
+     <Button variant="outline" onClick={refetch} disabled={loading||organizationLoading||!organizationId} className="border-border">
       <RefreshCw className={`mr-2 h-4 w-4 ${loading?'animate-spin':''}`}/>Atualizar
      </Button>
     </div>
    </div>
 
-   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-    {stats.map(({label,value,icon:Icon})=>(
-     <Card key={label} className="border-border bg-card">
-      <CardContent className="flex items-center justify-between p-4">
-       <div>
-        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
-        <p className="mt-1 text-xl font-bold tabular-nums" style={{color:BLUE}}>{value}</p>
+   {organizationLoading?(
+    <Card className="border-border bg-card"><CardContent className="p-8 text-center text-muted-foreground">Carregando organização...</CardContent></Card>
+   ):!organizationId?(
+    <Card className="border-border bg-card"><CardContent className="p-8 text-center text-muted-foreground">Selecione uma organização para consultar as contas.</CardContent></Card>
+   ):(
+    <>
+     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {stats.map(({label,value,icon:Icon})=>(
+       <Card key={label} className="border-border bg-card">
+        <CardContent className="flex items-center justify-between p-4">
+         <div>
+          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
+          <p className="mt-1 text-xl font-bold tabular-nums" style={{color:BLUE}}>{value}</p>
+         </div>
+         <div className="rounded-xl bg-blue-500/10 p-2.5" style={{color:BLUE}}><Icon className="h-5 w-5"/></div>
+        </CardContent>
+       </Card>
+      ))}
+     </div>
+
+     <Card className="border-border bg-card">
+      <CardContent className="p-4">
+       <div className="flex flex-wrap items-end gap-3">
+        <div className="space-y-1.5">
+         <label className="text-xs font-medium text-muted-foreground">Mês</label>
+         <Select value={String(selectedMonth)} onValueChange={v=>setSelectedMonth(Number(v))}>
+          <SelectTrigger className="h-10 w-[140px] bg-input"><SelectValue/></SelectTrigger>
+          <SelectContent>{MONTHS.map(m=><SelectItem key={m.value} value={String(m.value)}>{m.label}</SelectItem>)}</SelectContent>
+         </Select>
+        </div>
+        <div className="space-y-1.5">
+         <label className="text-xs font-medium text-muted-foreground">Ano</label>
+         <Select value={String(selectedYear)} onValueChange={v=>setSelectedYear(Number(v))}>
+          <SelectTrigger className="h-10 w-[110px] bg-input"><SelectValue/></SelectTrigger>
+          <SelectContent>{years.map(y=><SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
+         </Select>
+        </div>
+        <div className="space-y-1.5">
+         <label className="text-xs font-medium text-muted-foreground">Categoria</label>
+         <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+          <SelectTrigger className="h-10 w-[200px] bg-input"><SelectValue/></SelectTrigger>
+          <SelectContent>{categories.map(c=><SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+         </Select>
+        </div>
+        <div className="space-y-1.5">
+         <label className="text-xs font-medium text-muted-foreground">Pessoa</label>
+         <Select value={selectedPerson} onValueChange={setSelectedPerson}>
+          <SelectTrigger className="h-10 w-[190px] bg-input"><SelectValue placeholder="Todas as pessoas"/></SelectTrigger>
+          <SelectContent>
+           <SelectItem value="todas">Todas as pessoas</SelectItem>
+           {pessoas.map(p=><SelectItem key={p.id} value={String(p.id)}>{p.nome}</SelectItem>)}
+           <SelectItem value="sem_responsavel">Sem responsável</SelectItem>
+          </SelectContent>
+         </Select>
+        </div>
+        <div className="space-y-1.5">
+         <label className="text-xs font-medium text-muted-foreground">Cartão de Crédito</label>
+         <Select value={selectedCard} onValueChange={setSelectedCard}>
+          <SelectTrigger className="h-10 w-[190px] bg-input"><SelectValue placeholder="Todos os cartões"/></SelectTrigger>
+          <SelectContent>
+           <SelectItem value="todos">Todos os cartões</SelectItem>
+           {cartoes.map(c=><SelectItem key={c.id} value={String(c.id)}>{c.nome}</SelectItem>)}
+          </SelectContent>
+         </Select>
+        </div>
+        <div className="space-y-1.5">
+         <label className="text-xs font-medium text-muted-foreground">Status</label>
+         <Select value={selectedStatus} onValueChange={setSelectedStatus}>
+          <SelectTrigger className="h-10 w-[180px] bg-input"><SelectValue/></SelectTrigger>
+          <SelectContent>
+           <SelectItem value="Todos">Todos os status</SelectItem>
+           <SelectItem value="Pago">Pago</SelectItem>
+           <SelectItem value="Pago Parcialmente">Pago parcialmente</SelectItem>
+           <SelectItem value="Pendente">Pendente</SelectItem>
+           <SelectItem value="Atrasado">Atrasado</SelectItem>
+          </SelectContent>
+         </Select>
+        </div>
+        <Button variant="outline" onClick={limparFiltros} className="h-10"><RotateCcw className="mr-2 h-4 w-4"/>Limpar</Button>
        </div>
-       <div className="rounded-xl bg-blue-500/10 p-2.5" style={{color:BLUE}}><Icon className="h-5 w-5"/></div>
       </CardContent>
      </Card>
-    ))}
-   </div>
 
-   <Card className="border-border bg-card">
-    <CardContent className="p-4">
-     <div className="flex flex-wrap items-end gap-3">
-      <div className="space-y-1.5">
-       <label className="text-xs font-medium text-muted-foreground">Mês</label>
-       <Select value={String(selectedMonth)} onValueChange={v=>setSelectedMonth(Number(v))}>
-        <SelectTrigger className="h-10 w-[140px] bg-input"><SelectValue/></SelectTrigger>
-        <SelectContent>{MONTHS.map(m=><SelectItem key={m.value} value={String(m.value)}>{m.label}</SelectItem>)}</SelectContent>
-       </Select>
-      </div>
-
-      <div className="space-y-1.5">
-       <label className="text-xs font-medium text-muted-foreground">Ano</label>
-       <Select value={String(selectedYear)} onValueChange={v=>setSelectedYear(Number(v))}>
-        <SelectTrigger className="h-10 w-[110px] bg-input"><SelectValue/></SelectTrigger>
-        <SelectContent>{years.map(y=><SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
-       </Select>
-      </div>
-
-      <div className="space-y-1.5">
-       <label className="text-xs font-medium text-muted-foreground">Categoria</label>
-       <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-        <SelectTrigger className="h-10 w-[200px] bg-input"><SelectValue/></SelectTrigger>
-        <SelectContent>{categories.map(c=><SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
-       </Select>
-      </div>
-
-      <div className="space-y-1.5">
-       <label className="text-xs font-medium text-muted-foreground">Pessoa</label>
-       <Select value={selectedPerson} onValueChange={setSelectedPerson}>
-        <SelectTrigger className="h-10 w-[190px] bg-input"><SelectValue placeholder="Todas as pessoas"/></SelectTrigger>
-        <SelectContent>
-         <SelectItem value="todas">Todas as pessoas</SelectItem>
-         {pessoas.map(p=><SelectItem key={p.id} value={String(p.id)}>{p.nome}</SelectItem>)}
-         <SelectItem value="sem_responsavel">Sem responsável</SelectItem>
-        </SelectContent>
-       </Select>
-      </div>
-
-      <div className="space-y-1.5">
-       <label className="text-xs font-medium text-muted-foreground">Cartão de Crédito</label>
-       <Select value={selectedCard} onValueChange={setSelectedCard}>
-        <SelectTrigger className="h-10 w-[190px] bg-input"><SelectValue placeholder="Todos os cartões"/></SelectTrigger>
-        <SelectContent>
-         <SelectItem value="todos">Todos os cartões</SelectItem>
-         {cartoes.map(c=><SelectItem key={c.id} value={String(c.id)}>{c.nome}</SelectItem>)}
-        </SelectContent>
-       </Select>
-      </div>
-
-      <div className="space-y-1.5">
-       <label className="text-xs font-medium text-muted-foreground">Status</label>
-       <Select value={selectedStatus} onValueChange={setSelectedStatus}>
-        <SelectTrigger className="h-10 w-[180px] bg-input"><SelectValue/></SelectTrigger>
-        <SelectContent>
-         <SelectItem value="Todos">Todos os status</SelectItem>
-         <SelectItem value="Pago">Pago</SelectItem>
-         <SelectItem value="Pago Parcialmente">Pago parcialmente</SelectItem>
-         <SelectItem value="Pendente">Pendente</SelectItem>
-         <SelectItem value="Atrasado">Atrasado</SelectItem>
-        </SelectContent>
-       </Select>
-      </div>
-
-      <Button variant="outline" onClick={limparFiltros} className="h-10">
-       <RotateCcw className="mr-2 h-4 w-4"/>Limpar
-      </Button>
-     </div>
-    </CardContent>
-   </Card>
-
-   {error?(
-    <Card className="border-red-500/20 bg-red-500/5">
-     <CardContent className="flex flex-col items-center gap-3 p-8 text-center">
-      <AlertCircle className="h-8 w-8 text-red-500"/>
-      <div>
-       <p className="font-semibold">Erro ao carregar as contas</p>
-       <p className="mt-1 text-sm text-muted-foreground">{error}</p>
-      </div>
-      <Button variant="outline" onClick={refetch}>Tentar novamente</Button>
-     </CardContent>
-    </Card>
-   ):(
-    <Card className="border-border bg-card">
-     <CardContent className="p-0">
-      {loading?(
-       <div className="p-6"><LoadingSkeleton count={6} height="h-12"/></div>
-      ):(
-       <div className="overflow-x-auto">
-        <Table>
-         <TableHeader className="bg-secondary/30">
-          <TableRow>
-           <TableHead>Vencimento</TableHead>
-           <TableHead>Descrição</TableHead>
-           <TableHead>Categoria</TableHead>
-           <TableHead className="text-right">Previsto</TableHead>
-           <TableHead className="text-right">Real</TableHead>
-           <TableHead className="text-right">Diferença</TableHead>
-           <TableHead className="text-center">Status</TableHead>
-          </TableRow>
-         </TableHeader>
-
-         <TableBody>
-          {!filteredData.length?(
-           <TableRow><TableCell colSpan={7} className="py-14 text-center text-muted-foreground">Nenhuma conta encontrada para os filtros selecionados.</TableCell></TableRow>
-          ):filteredData.map(item=>(
-           <TableRow key={item.id} className="transition-colors hover:bg-muted/40">
-            <TableCell className="whitespace-nowrap font-medium">{format(parseISO(item.data_vencimento),'dd/MM/yyyy')}</TableCell>
-            <TableCell>
-             <div className="flex items-center gap-2">
-              <CategoryIcon category={item.categoria} className="h-4 w-4" style={{color:BLUE}}/>
-              <span>{item.descricao}</span>
-             </div>
-            </TableCell>
-            <TableCell className="text-muted-foreground">{item.categoria||'—'}</TableCell>
-            <TableCell className="text-right font-medium">{formatCurrency(item.valor_previsto)}</TableCell>
-            <TableCell className="text-right font-semibold text-red-500">{Number(item.valor_real)>0?formatCurrency(item.valor_real):'-'}</TableCell>
-            <TableCell className={`text-right font-semibold ${Number(item.diferenca)>0?'text-green-400':Number(item.diferenca)<0?'text-red-500':'text-muted-foreground'}`}>
-             {formatCurrency(item.diferenca)}
-            </TableCell>
-            <TableCell className="text-center">{getStatusBadge(item.status,item)}</TableCell>
-           </TableRow>
-          ))}
-         </TableBody>
-
-         {filteredData.length>0&&(
-          <TableFooter>
-           <TableRow className="bg-secondary/30 font-bold">
-            <TableCell colSpan={3} className="text-right">Totais:</TableCell>
-            <TableCell className="text-right">{moneyFromCents(subtotals.previsto)}</TableCell>
-            <TableCell className="text-right text-red-500">{moneyFromCents(subtotals.real)}</TableCell>
-            <TableCell className={`text-right ${subtotals.diferenca>0?'text-green-400':subtotals.diferenca<0?'text-red-500':'text-muted-foreground'}`}>
-             {moneyFromCents(subtotals.diferenca)}
-            </TableCell>
-            <TableCell/>
-           </TableRow>
-          </TableFooter>
-         )}
-        </Table>
-       </div>
-      )}
-     </CardContent>
-    </Card>
+     {error?(
+      <Card className="border-red-500/20 bg-red-500/5">
+       <CardContent className="flex flex-col items-center gap-3 p-8 text-center">
+        <AlertCircle className="h-8 w-8 text-red-500"/>
+        <div><p className="font-semibold">Erro ao carregar as contas</p><p className="mt-1 text-sm text-muted-foreground">{error}</p></div>
+        <Button variant="outline" onClick={refetch}>Tentar novamente</Button>
+       </CardContent>
+      </Card>
+     ):(
+      <Card className="border-border bg-card">
+       <CardContent className="p-0">
+        {loading?(
+         <div className="p-6"><LoadingSkeleton count={6} height="h-12"/></div>
+        ):(
+         <div className="overflow-x-auto">
+          <Table>
+           <TableHeader className="bg-secondary/30">
+            <TableRow>
+             <TableHead>Vencimento</TableHead><TableHead>Descrição</TableHead><TableHead>Categoria</TableHead>
+             <TableHead className="text-right">Previsto</TableHead><TableHead className="text-right">Real</TableHead>
+             <TableHead className="text-right">Diferença</TableHead><TableHead className="text-center">Status</TableHead>
+            </TableRow>
+           </TableHeader>
+           <TableBody>
+            {!filteredData.length?(
+             <TableRow><TableCell colSpan={7} className="py-14 text-center text-muted-foreground">Nenhuma conta encontrada para os filtros selecionados.</TableCell></TableRow>
+            ):filteredData.map(item=>(
+             <TableRow key={item.id} className="transition-colors hover:bg-muted/40">
+              <TableCell className="whitespace-nowrap font-medium">{format(parseISO(item.data_vencimento),'dd/MM/yyyy')}</TableCell>
+              <TableCell><div className="flex items-center gap-2"><CategoryIcon category={item.categoria} className="h-4 w-4" style={{color:BLUE}}/><span>{item.descricao}</span></div></TableCell>
+              <TableCell className="text-muted-foreground">{item.categoria||'—'}</TableCell>
+              <TableCell className="text-right font-medium">{formatCurrency(item.valor_previsto)}</TableCell>
+              <TableCell className="text-right font-semibold text-red-500">{Number(item.valor_real)>0?formatCurrency(item.valor_real):'-'}</TableCell>
+              <TableCell className={`text-right font-semibold ${Number(item.diferenca)>0?'text-green-400':Number(item.diferenca)<0?'text-red-500':'text-muted-foreground'}`}>{formatCurrency(item.diferenca)}</TableCell>
+              <TableCell className="text-center">{getStatusBadge(item.status,item)}</TableCell>
+             </TableRow>
+            ))}
+           </TableBody>
+           {filteredData.length>0&&(
+            <TableFooter>
+             <TableRow className="bg-secondary/30 font-bold">
+              <TableCell colSpan={3} className="text-right">Totais:</TableCell>
+              <TableCell className="text-right">{moneyFromCents(subtotals.previsto)}</TableCell>
+              <TableCell className="text-right text-red-500">{moneyFromCents(subtotals.real)}</TableCell>
+              <TableCell className={`text-right ${subtotals.diferenca>0?'text-green-400':subtotals.diferenca<0?'text-red-500':'text-muted-foreground'}`}>{moneyFromCents(subtotals.diferenca)}</TableCell>
+              <TableCell/>
+             </TableRow>
+            </TableFooter>
+           )}
+          </Table>
+         </div>
+        )}
+       </CardContent>
+      </Card>
+     )}
+    </>
    )}
 
    <StatusChangeModal
@@ -325,6 +306,7 @@ export default function ContasMes(){
     currentStatus={selectedExpense?.status}
     tableName="despesas_previstas"
     recordId={selectedExpense?.id}
+    organizationId={organizationId}
    />
   </div>
  );
