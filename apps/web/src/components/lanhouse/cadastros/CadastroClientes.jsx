@@ -69,7 +69,7 @@ export default function CadastroClientes(){
    :await supabase.from('lm_clientes').insert(d);
   if(q.error)return toast({title:'Erro ao salvar',description:q.error.message,variant:'destructive'});
   toast({title:'Sucesso',description:editId?'Cliente atualizado.':'Cliente cadastrado.'});
-  closeForm();await load();
+  await load();
  };
 
  const remove=async id=>{
