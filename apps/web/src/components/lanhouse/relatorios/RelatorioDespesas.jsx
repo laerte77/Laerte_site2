@@ -1,6 +1,6 @@
 import React,{useState,useEffect,useMemo,useCallback}from'react';
 import{motion}from'framer-motion';
-import{FileSearch,Filter,Download,RefreshCw,Receipt,Calendar,RotateCcw,Loader2,TrendingDown,TrendingUp}from'lucide-react';
+import{FileSearch,Filter,Download,RefreshCw,Receipt,RotateCcw,Loader2,TrendingDown,TrendingUp}from'lucide-react';
 import{Button}from'@/components/ui/button';
 import{Input}from'@/components/ui/input';
 import{Label}from'@/components/ui/label';
@@ -13,7 +13,6 @@ import{supabase}from'@/lib/customSupabaseClient';
 import{useAuth}from'@/contexts/SupabaseAuthContext';
 import{ScrollArea}from'@/components/ui/scroll-area';
 
-const CYAN='#06b6d4';
 const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
 const dateKey=v=>String(v||'').slice(0,10);
 const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -22,18 +21,19 @@ const dateBR=v=>{const d=dateKey(v);if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return'—
 const csvCell=v=>`"${String(v??'').replace(/"/g,'""')}"`;
 
 export default function RelatorioDespesas(){
- const{toast}=useToast(),{user}=useAuth();
+ const{toast}=useToast(),{user,activeOrganization}=useAuth();
+ const organizationId=activeOrganization?.id;
  const[data,setData]=useState([]),[tipos,setTipos]=useState([]),[loading,setLoading]=useState(true);
  const[filters,setFilters]=useState({dataInicio:'',dataFim:'',despesa_id:'todos'});
  const invalidPeriod=!!(filters.dataInicio&&filters.dataFim&&filters.dataInicio>filters.dataFim);
 
  const fetchData=useCallback(async()=>{
-  if(!user){setData([]);setTipos([]);setLoading(false);return}
+  if(!user||!organizationId){setData([]);setTipos([]);setLoading(false);return}
   setLoading(true);
   try{
    const[a,b]=await Promise.all([
-    supabase.from('lm_lanc_despesas').select('*,lm_despesas(despesa)').eq('user_id',user.id).order('data',{ascending:false}),
-    supabase.from('lm_despesas').select('*').eq('user_id',user.id).order('despesa',{ascending:true})
+    supabase.from('lm_lanc_despesas').select('*,lm_despesas(despesa)').eq('organizacao_id',organizationId).order('data',{ascending:false}),
+    supabase.from('lm_despesas').select('*').eq('organizacao_id',organizationId).order('despesa',{ascending:true})
    ]);
    if(a.error)throw a.error;
    if(b.error)throw b.error;
@@ -43,16 +43,16 @@ export default function RelatorioDespesas(){
    console.error('Erro no relatório de despesas:',e);
    toast({title:'Erro ao carregar relatório',description:e.message||'Não foi possível buscar as despesas.',variant:'destructive'});
   }finally{setLoading(false)}
- },[user,toast]);
+ },[user,organizationId,toast]);
 
  useEffect(()=>{
   fetchData();
-  if(!user)return;
-  const channel=supabase.channel(`relatorio_despesas_${user.id}`)
-   .on('postgres_changes',{event:'*',schema:'public',table:'lm_lanc_despesas',filter:`user_id=eq.${user.id}`},fetchData)
+  if(!user||!organizationId)return;
+  const channel=supabase.channel(`relatorio_despesas_${organizationId}`)
+   .on('postgres_changes',{event:'*',schema:'public',table:'lm_lanc_despesas',filter:`organizacao_id=eq.${organizationId}`},fetchData)
    .subscribe();
   return()=>supabase.removeChannel(channel);
- },[user,fetchData]);
+ },[user,organizationId,fetchData]);
 
  const filtered=useMemo(()=>{
   if(invalidPeriod)return[];
@@ -70,7 +70,7 @@ export default function RelatorioDespesas(){
   return{
    quantidade:filtered.length,
    fixas:sum(filtered.filter(x=>['FIXO','FIXA'].includes(norm(x.tipo_custo)))),
-   variaveis:sum(filtered.filter(x=>['VARIAVEL','VARIAVEL'].includes(norm(x.tipo_custo)))),
+   variaveis:sum(filtered.filter(x=>norm(x.tipo_custo)==='VARIAVEL')),
    total:sum(filtered)
   };
  },[filtered]);
@@ -120,6 +120,8 @@ export default function RelatorioDespesas(){
    </CardContent>
   </Card>
 
+  {!organizationId&&!loading&&<Card className="border-amber-500/30"><CardContent className="p-5 text-sm text-amber-400">Nenhuma organização ativa selecionada. Selecione uma organização para consultar as despesas.</CardContent></Card>}
+
   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
    <Stat title="Lançamentos" value={totals.quantidade} Icon={Receipt} color="text-cyan-400"/>
    <Stat title="Despesas fixas" value={totals.fixas} Icon={TrendingUp} color="text-amber-400" isMoney/>
@@ -168,4 +170,3 @@ export default function RelatorioDespesas(){
   </Card>
  </motion.div>;
 }
-
