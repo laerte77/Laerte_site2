@@ -18,21 +18,19 @@ import{useAuth}from'@/contexts/SupabaseAuthContext';
 import{getAccessibleDataQuery}from'@/lib/dataAccessUtils';
 import ModalLancamentoPadrao from'@/components/ModalLancamentoPadrao';
 
-const PAGE_SIZE=500;
+const PAGE_SIZE=500,TZ='America/Sao_Paulo';
 const meses=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const CYAN='hsl(190 90% 50%)';
 const BRL=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',minimumFractionDigits:2,maximumFractionDigits:2});
-const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo'}).format(new Date());
+const today=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));return`${p.year}-${p.month}-${p.day}`};
 const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
-const brDate=d=>d?new Date(`${d}T12:00:00-03:00`).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}):'—';
+const brDate=d=>d?new Date(`${String(d).slice(0,10)}T12:00:00-03:00`).toLocaleDateString('pt-BR',{timeZone:TZ}):'—';
 const movementLabel=v=>norm(v)==='SAIDA'?'SAÍDA':norm(v);
 
 async function fetchAll(userId,isAdmin,table,select,orgId,orderField,ascending=true){
  let rows=[],from=0;
  while(true){
-  const{data,error}=await getAccessibleDataQuery(userId,isAdmin,table,select,orgId)
-   .order(orderField,{ascending}).order('id',{ascending:true})
-   .range(from,from+PAGE_SIZE-1);
+  const{data,error}=await getAccessibleDataQuery(userId,isAdmin,table,select,orgId).order(orderField,{ascending}).order('id',{ascending:true}).range(from,from+PAGE_SIZE-1);
   if(error)throw error;
   rows.push(...(data||[]));
   if(!data||data.length<PAGE_SIZE)break;
@@ -51,8 +49,11 @@ export default function LancamentoFolhas(){
  const[loading,setLoading]=useState(true);
  const[saving,setSaving]=useState(false);
  const[searchTerm,setSearchTerm]=useState('');
- const[selectedMonth,setSelectedMonth]=useState(String(new Date().getMonth()));
- const[selectedYear,setSelectedYear]=useState(String(new Date().getFullYear()));
+ const[initialDate]=useState(today);
+ const[initialMonth]=useState(()=>String(Number(today().slice(5,7))-1));
+ const[initialYear]=useState(()=>today().slice(0,4));
+ const[selectedMonth,setSelectedMonth]=useState(initialMonth);
+ const[selectedYear,setSelectedYear]=useState(initialYear);
  const[currentPage,setCurrentPage]=useState(1);
  const[dialogOpen,setDialogOpen]=useState(false);
  const[currentItem,setCurrentItem]=useState(null);
@@ -77,8 +78,7 @@ export default function LancamentoFolhas(){
    if(!mounted.current||request!==requestRef.current)return;
    setFolhas(a);setInsumos(b);
   }catch(e){
-   if(mounted.current&&request===requestRef.current)
-    toast({title:'Erro ao carregar',description:e.message||'Não foi possível carregar os lançamentos.',variant:'destructive'});
+   if(mounted.current&&request===requestRef.current)toast({title:'Erro ao carregar',description:e.message||'Não foi possível carregar os lançamentos.',variant:'destructive'});
   }finally{
    if(mounted.current&&request===requestRef.current)setLoading(false);
   }
@@ -100,7 +100,7 @@ export default function LancamentoFolhas(){
 
  const anos=useMemo(()=>{
   const ys=folhas.map(x=>getYear(parseISO(x.data))).filter(Number.isFinite);
-  ys.push(new Date().getFullYear());
+  ys.push(Number(today().slice(0,4)));
   return[...new Set(ys)].sort((a,b)=>b-a);
  },[folhas]);
 
@@ -127,15 +127,19 @@ export default function LancamentoFolhas(){
   setCurrentItem(item||null);
   const linked=item?.insumo_id||insumos.find(i=>norm(i.nome)===norm(item?.tipo_folha))?.id||'';
   setFormData(item?{
-   data:item.data||today(),insumo_id:String(linked),
+   data:String(item.data||today()).slice(0,10),
+   insumo_id:String(linked),
    tipo_movimento:movementLabel(item.tipo_movimento||'ENTRADA'),
-   quantidade:String(item.quantidade??''),valor:item.valor==null?'':String(item.valor)
+   quantidade:String(item.quantidade??''),
+   valor:item.valor==null?'':String(item.valor)
   }:initialForm());
   setDialogOpen(true);
  };
 
  const closeDialog=()=>{
-  setDialogOpen(false);setCurrentItem(null);setFormData(initialForm());
+  setDialogOpen(false);
+  setCurrentItem(null);
+  setFormData(initialForm());
  };
 
  const handleSave=async()=>{
@@ -160,10 +164,13 @@ export default function LancamentoFolhas(){
    toast({title:'Valor inválido',description:'Informe um valor válido ou deixe o campo vazio.',variant:'destructive'});return;
   }
   const payload={
-   user_id:user.id,organizacao_id:organizationId,data:formData.data,
+   user_id:user.id,
+   organizacao_id:organizationId,
+   data:String(formData.data).slice(0,10),
    insumo_id:insumo?.id||currentItem?.insumo_id||null,
    tipo_folha:insumo?.nome||currentItem?.tipo_folha||null,
-   tipo_movimento:type,quantidade:quantity,
+   tipo_movimento:type,
+   quantidade:quantity,
    valor:type==='ENTRADA'?value:null
   };
   setSaving(true);
@@ -173,7 +180,7 @@ export default function LancamentoFolhas(){
     :await supabase.from('lm_folhas').insert(payload);
    if(result.error)throw result.error;
    toast({title:'Sucesso',description:currentItem?'Movimentação atualizada.':'Movimentação registrada.'});
-   closeDialog();await fetchData();
+   await fetchData();
   }catch(e){
    toast({title:'Erro ao salvar',description:e.message||'Não foi possível salvar a movimentação.',variant:'destructive'});
   }finally{setSaving(false)}
@@ -194,8 +201,8 @@ export default function LancamentoFolhas(){
 
  const clearFilters=()=>{
   setSearchTerm('');
-  setSelectedMonth(String(new Date().getMonth()));
-  setSelectedYear(String(new Date().getFullYear()));
+  setSelectedMonth(initialMonth);
+  setSelectedYear(initialYear);
  };
 
  return <motion.div initial={{opacity:0,y:20}} animate={{opacity:1,y:0}} className="dark-lm-impressoes space-y-5">
@@ -251,3 +258,4 @@ export default function LancamentoFolhas(){
   </CardContent></Card>
  </motion.div>;
 }
+
