@@ -18,23 +18,24 @@ import{getAccessibleDataQuery}from'@/lib/dataAccessUtils';
 const C='hsl(var(--neon-lanhouse))';
 const BRL=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 const today=()=>{
- const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
  const v={};p.forEach(x=>{if(x.type!=='literal')v[x.type]=x.value});
  return`${v.year}-${v.month}-${v.day}`;
 };
 const moneyInput=v=>{const d=String(v??'').replace(/\D/g,'');return d?(Number(d)/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):''};
 const moneyValue=v=>{const d=String(v??'').replace(/\D/g,'');return d?Number(d)/100:0};
-const dateBR=v=>v?new Date(`${v}T00:00:00`).toLocaleDateString('pt-BR'):'—';
+const dateBR=v=>v?new Date(`${String(v).slice(0,10)}T00:00:00`).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}):'—';
 const initial=()=>({data_compra:today(),descricao:'',data_vencimento:'',valor:'',categoria:'OUTROS',forma_pagamento:'PIX',parcelas:1,status:'PENDENTE'});
 const Stat=({icon:Icon,label,value})=><Card><CardContent className="flex items-center justify-between p-4"><div><p className="text-xs uppercase tracking-wider text-muted-foreground">{label}</p><p className="mt-1 text-xl font-bold" style={{color:C}}>{value}</p></div><Icon className="h-5 w-5" style={{color:C}}/></CardContent></Card>;
 
 export default function LancamentoDespesaPrevista(){
  const{user,isAdmin,activeOrganization,organizationLoading}=useAuth();
  const{toast}=useToast();
- const organizationId=activeOrganization?.id;
+ const organizationId=activeOrganization?.id||null;
  const[data,setData]=useState([]),[tipos,setTipos]=useState([]),[loading,setLoading]=useState(true);
  const[search,setSearch]=useState(''),[open,setOpen]=useState(false),[editing,setEditing]=useState(null),[deleteItem,setDeleteItem]=useState(null);
  const[form,setForm]=useState(initial());
+ const[saving,setSaving]=useState(false);
 
  const load=useCallback(async()=>{
   if(organizationLoading)return;
@@ -79,7 +80,9 @@ export default function LancamentoDespesaPrevista(){
  const pagos=filtered.filter(x=>String(x.status||'').toUpperCase()==='PAGO').length;
 
  const openForm=item=>{
+  if(!organizationId||organizationLoading)return;
   if(item){
+   if(item.organizacao_id!==organizationId)return;
    setEditing(item);
    setForm({
     data_compra:String(item.data_compra||today()).slice(0,10),
@@ -94,10 +97,17 @@ export default function LancamentoDespesaPrevista(){
   }else{setEditing(null);setForm(initial())}
   setOpen(true);
  };
- const close=()=>{setOpen(false);setEditing(null);setForm(initial())};
+
+ const close=()=>{
+  if(saving)return;
+  setOpen(false);
+  setEditing(null);
+  setForm(initial());
+ };
 
  const save=async()=>{
-  if(!user?.id||!organizationId){
+  if(saving)return;
+  if(!user?.id||!organizationId||organizationLoading){
    toast({title:'Organização não selecionada',description:'Selecione uma organização antes de salvar.',variant:'destructive'});
    return;
   }
@@ -106,29 +116,27 @@ export default function LancamentoDespesaPrevista(){
    toast({title:'Campos obrigatórios',description:'Preencha data do registro, descrição, vencimento e valor.',variant:'destructive'});
    return;
   }
-  const payload={
-   user_id:user.id,
-   organizacao_id:organizationId,
-   data_compra:form.data_compra,
-   descricao:form.descricao,
-   data_vencimento:form.data_vencimento,
-   valor,
-   categoria:form.categoria||'OUTROS',
-   forma_pagamento:form.forma_pagamento,
-   parcelas:form.forma_pagamento==='CARTÃO DE CRÉDITO'?Number(form.parcelas)||1:null,
-   status:form.status||'PENDENTE'
-  };
+  setSaving(true);
   try{
+   const payload={
+    user_id:user.id,organizacao_id:organizationId,
+    data_compra:form.data_compra,descricao:form.descricao,
+    data_vencimento:form.data_vencimento,valor,
+    categoria:form.categoria||'OUTROS',
+    forma_pagamento:form.forma_pagamento,
+    parcelas:form.forma_pagamento==='CARTÃO DE CRÉDITO'?Number(form.parcelas)||1:null,
+    status:form.status||'PENDENTE'
+   };
    const q=editing
     ?supabase.from('lm_despesas_previstas').update(payload).eq('id',editing.id).eq('organizacao_id',organizationId)
     :supabase.from('lm_despesas_previstas').insert(payload);
    const{error}=await q;
    if(error)throw error;
    toast({title:'Sucesso',description:editing?'Despesa prevista atualizada.':'Despesa prevista cadastrada.'});
-   close();await load();
+   await load();
   }catch(e){
    toast({title:'Erro ao salvar',description:e.message||'Não foi possível salvar.',variant:'destructive'});
-  }
+  }finally{setSaving(false)}
  };
 
  const remove=async()=>{
@@ -144,7 +152,7 @@ export default function LancamentoDespesaPrevista(){
  };
 
  const toggleStatus=async item=>{
-  if(!organizationId)return;
+  if(!organizationId||item.organizacao_id!==organizationId)return;
   const status=String(item.status||'').toUpperCase()==='PAGO'?'PENDENTE':'PAGO';
   try{
    const{error}=await supabase.from('lm_despesas_previstas').update({status}).eq('id',item.id).eq('organizacao_id',organizationId);
@@ -217,7 +225,7 @@ export default function LancamentoDespesaPrevista(){
    </CardContent></Card>
 
    <Dialog open={open} onOpenChange={v=>v?setOpen(true):close()}>
-    <DialogContent className="max-h-[90vh] overflow-y-auto bg-card border-border sm:max-w-[620px]">
+    <DialogContent className="max-h-[90vh] overflow-y-auto bg-card border-border sm:max-w-[620px]" onInteractOutside={e=>e.preventDefault()}>
      <DialogHeader><DialogTitle style={{color:C}}>{editing?'Editar Despesa Prevista':'Nova Despesa Prevista'}</DialogTitle></DialogHeader>
      <div className="space-y-5 py-2">
       <div className="space-y-2">
@@ -230,72 +238,31 @@ export default function LancamentoDespesaPrevista(){
         <SelectContent>{tipos.map(x=><SelectItem key={x.id} value={x.despesa}>{x.despesa}</SelectItem>)}</SelectContent>
        </Select>
       </div>
-
       <div className="grid gap-4 sm:grid-cols-2">
-       <div className="space-y-2">
-        <Label>Data do registro</Label>
-        <Input type="date" value={form.data_compra} onChange={e=>setForm(p=>({...p,data_compra:e.target.value}))}/>
-        <p className="text-xs text-muted-foreground">Data de referência da previsão; não confirma que a compra ocorreu.</p>
-       </div>
-       <div className="space-y-2">
-        <Label>Vencimento</Label>
-        <Input type="date" value={form.data_vencimento} onChange={e=>setForm(p=>({...p,data_vencimento:e.target.value}))}/>
-       </div>
-       <div className="space-y-2">
-        <Label>Valor</Label>
-        <Input type="text" inputMode="numeric" placeholder="R$ 0,00" value={form.valor} onChange={e=>setForm(p=>({...p,valor:moneyInput(e.target.value)}))}/>
-       </div>
-       <div className="space-y-2">
-        <Label>Categoria</Label>
-        <Input value={form.categoria} onChange={e=>setForm(p=>({...p,categoria:e.target.value.toUpperCase()}))} placeholder="OUTROS"/>
-       </div>
+       <div className="space-y-2"><Label>Data do registro</Label><Input type="date" value={form.data_compra} onChange={e=>setForm(p=>({...p,data_compra:e.target.value}))}/><p className="text-xs text-muted-foreground">Data de referência da previsão; não confirma que a compra ocorreu.</p></div>
+       <div className="space-y-2"><Label>Vencimento</Label><Input type="date" value={form.data_vencimento} onChange={e=>setForm(p=>({...p,data_vencimento:e.target.value}))}/></div>
+       <div className="space-y-2"><Label>Valor</Label><Input type="text" inputMode="numeric" placeholder="R$ 0,00" value={form.valor} onChange={e=>setForm(p=>({...p,valor:moneyInput(e.target.value)}))}/></div>
+       <div className="space-y-2"><Label>Categoria</Label><Input value={form.categoria} onChange={e=>setForm(p=>({...p,categoria:e.target.value.toUpperCase()}))} placeholder="OUTROS"/></div>
       </div>
-
       <div className="grid gap-4 sm:grid-cols-2">
-       <div className="space-y-2">
-        <Label>Pagamento</Label>
-        <Select value={form.forma_pagamento} onValueChange={v=>setForm(p=>({...p,forma_pagamento:v}))}>
-         <SelectTrigger><SelectValue/></SelectTrigger>
-         <SelectContent>
-          <SelectItem value="PIX">PIX</SelectItem><SelectItem value="DINHEIRO">DINHEIRO</SelectItem>
-          <SelectItem value="CARTÃO DE CRÉDITO">CARTÃO DE CRÉDITO</SelectItem><SelectItem value="BOLETO">BOLETO</SelectItem>
-         </SelectContent>
-        </Select>
-       </div>
-       <div className="space-y-2">
-        <Label>Parcelas</Label>
-        <Input type="number" min="1" value={form.parcelas} disabled={form.forma_pagamento!=='CARTÃO DE CRÉDITO'} onChange={e=>setForm(p=>({...p,parcelas:Number(e.target.value)||1}))}/>
-       </div>
+       <div className="space-y-2"><Label>Pagamento</Label><Select value={form.forma_pagamento} onValueChange={v=>setForm(p=>({...p,forma_pagamento:v}))}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="PIX">PIX</SelectItem><SelectItem value="DINHEIRO">DINHEIRO</SelectItem><SelectItem value="CARTÃO DE CRÉDITO">CARTÃO DE CRÉDITO</SelectItem><SelectItem value="BOLETO">BOLETO</SelectItem></SelectContent></Select></div>
+       <div className="space-y-2"><Label>Parcelas</Label><Input type="number" min="1" value={form.parcelas} disabled={form.forma_pagamento!=='CARTÃO DE CRÉDITO'} onChange={e=>setForm(p=>({...p,parcelas:Number(e.target.value)||1}))}/></div>
       </div>
-
-      <div className="space-y-2">
-       <Label>Status</Label>
-       <Select value={form.status} onValueChange={v=>setForm(p=>({...p,status:v}))}>
-        <SelectTrigger><SelectValue/></SelectTrigger>
-        <SelectContent><SelectItem value="PENDENTE">PENDENTE</SelectItem><SelectItem value="PAGO">PAGO</SelectItem></SelectContent>
-       </Select>
-      </div>
+      <div className="space-y-2"><Label>Status</Label><Select value={form.status} onValueChange={v=>setForm(p=>({...p,status:v}))}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="PENDENTE">PENDENTE</SelectItem><SelectItem value="PAGO">PAGO</SelectItem></SelectContent></Select></div>
      </div>
      <DialogFooter>
-      <Button variant="outline" onClick={close}>Cancelar</Button>
-      <Button onClick={save} className="text-slate-950" style={{background:C}}>{editing?'Salvar Alterações':'Salvar Despesa'}</Button>
+      <Button variant="outline" onClick={close} disabled={saving}>Cancelar</Button>
+      <Button onClick={save} disabled={saving||organizationLoading} className="text-slate-950" style={{background:C}}>{saving?<Loader2 className="mr-2 h-4 w-4 animate-spin"/>:null}{editing?'Salvar Alterações':'Salvar Despesa'}</Button>
      </DialogFooter>
     </DialogContent>
    </Dialog>
 
    <AlertDialog open={!!deleteItem} onOpenChange={v=>{if(!v)setDeleteItem(null)}}>
     <AlertDialogContent className="bg-card border-border">
-     <AlertDialogHeader>
-      <AlertDialogTitle>Excluir despesa prevista?</AlertDialogTitle>
-      <AlertDialogDescription>Esta ação removerá o registro do banco de dados. A consulta e o relatório deixarão de considerar este lançamento.</AlertDialogDescription>
-     </AlertDialogHeader>
-     <AlertDialogFooter>
-      <AlertDialogCancel>Cancelar</AlertDialogCancel>
-      <AlertDialogAction onClick={remove} className="bg-red-600 text-white hover:bg-red-700">Excluir</AlertDialogAction>
-     </AlertDialogFooter>
+     <AlertDialogHeader><AlertDialogTitle>Excluir despesa prevista?</AlertDialogTitle><AlertDialogDescription>Esta ação removerá o registro do banco de dados. A consulta e o relatório deixarão de considerar este lançamento.</AlertDialogDescription></AlertDialogHeader>
+     <AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={remove} className="bg-red-600 text-white hover:bg-red-700">Excluir</AlertDialogAction></AlertDialogFooter>
     </AlertDialogContent>
    </AlertDialog>
   </motion.div>
  );
 }
-
