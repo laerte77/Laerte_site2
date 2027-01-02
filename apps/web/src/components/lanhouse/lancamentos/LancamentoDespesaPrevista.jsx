@@ -11,56 +11,39 @@ import{Badge}from'@/components/ui/badge';
 import{Dialog,DialogContent,DialogHeader,DialogTitle,DialogFooter}from'@/components/ui/dialog';
 import{AlertDialog,AlertDialogAction,AlertDialogCancel,AlertDialogContent,AlertDialogDescription,AlertDialogFooter,AlertDialogHeader,AlertDialogTitle}from'@/components/ui/alert-dialog';
 import{useToast}from'@/components/ui/use-toast';
-import{supabase}from'@/lib/customSupabaseClient';
+import supabase from'@/lib/customSupabaseClient';
 import{useAuth}from'@/contexts/SupabaseAuthContext';
+import{getAccessibleDataQuery}from'@/lib/dataAccessUtils';
 
 const C='hsl(var(--neon-lanhouse))';
 const BRL=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 const today=()=>{
  const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
  const v={};p.forEach(x=>{if(x.type!=='literal')v[x.type]=x.value});
- return `${v.year}-${v.month}-${v.day}`;
+ return`${v.year}-${v.month}-${v.day}`;
 };
-const moneyInput=v=>{
- const d=String(v??'').replace(/\D/g,'');
- return d?(Number(d)/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'';
-};
-const moneyValue=v=>{
- const d=String(v??'').replace(/\D/g,'');
- return d?Number(d)/100:0;
-};
+const moneyInput=v=>{const d=String(v??'').replace(/\D/g,'');return d?(Number(d)/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):''};
+const moneyValue=v=>{const d=String(v??'').replace(/\D/g,'');return d?Number(d)/100:0};
 const dateBR=v=>v?new Date(`${v}T00:00:00`).toLocaleDateString('pt-BR'):'—';
-const initial=()=>({
- data_compra:today(),
- descricao:'',
- data_vencimento:'',
- valor:'',
- categoria:'OUTROS',
- forma_pagamento:'PIX',
- parcelas:1,
- status:'PENDENTE'
-});
-const Stat=({icon:Icon,label,value})=>(
- <Card><CardContent className="flex items-center justify-between p-4">
-  <div><p className="text-xs uppercase tracking-wider text-muted-foreground">{label}</p>
-   <p className="mt-1 text-xl font-bold" style={{color:C}}>{value}</p>
-  </div><Icon className="h-5 w-5" style={{color:C}}/>
- </CardContent></Card>
-);
+const initial=()=>({data_compra:today(),descricao:'',data_vencimento:'',valor:'',categoria:'OUTROS',forma_pagamento:'PIX',parcelas:1,status:'PENDENTE'});
+const Stat=({icon:Icon,label,value})=><Card><CardContent className="flex items-center justify-between p-4"><div><p className="text-xs uppercase tracking-wider text-muted-foreground">{label}</p><p className="mt-1 text-xl font-bold" style={{color:C}}>{value}</p></div><Icon className="h-5 w-5" style={{color:C}}/></CardContent></Card>;
 
 export default function LancamentoDespesaPrevista(){
- const{user}=useAuth(),{toast}=useToast();
+ const{user,isAdmin,activeOrganization,organizationLoading}=useAuth();
+ const{toast}=useToast();
+ const organizationId=activeOrganization?.id;
  const[data,setData]=useState([]),[tipos,setTipos]=useState([]),[loading,setLoading]=useState(true);
  const[search,setSearch]=useState(''),[open,setOpen]=useState(false),[editing,setEditing]=useState(null),[deleteItem,setDeleteItem]=useState(null);
  const[form,setForm]=useState(initial());
 
  const load=useCallback(async()=>{
-  if(!user)return;
+  if(organizationLoading)return;
+  if(!user?.id||!organizationId){setData([]);setTipos([]);setLoading(false);return}
   setLoading(true);
   try{
    const[a,b]=await Promise.all([
-    supabase.from('lm_despesas_previstas').select('*').eq('user_id',user.id).order('data_vencimento',{ascending:true}),
-    supabase.from('lm_despesas').select('id,despesa,categoria').eq('user_id',user.id).order('despesa',{ascending:true})
+    getAccessibleDataQuery(user.id,isAdmin,'lm_despesas_previstas','*',organizationId).order('data_vencimento',{ascending:true}),
+    getAccessibleDataQuery(user.id,isAdmin,'lm_despesas','id,despesa,categoria',organizationId).order('despesa',{ascending:true})
    ]);
    if(a.error)throw a.error;
    if(b.error)throw b.error;
@@ -68,15 +51,17 @@ export default function LancamentoDespesaPrevista(){
   }catch(e){
    toast({title:'Erro ao carregar',description:e.message||'Não foi possível carregar as despesas previstas.',variant:'destructive'});
   }finally{setLoading(false)}
- },[user,toast]);
+ },[user?.id,isAdmin,organizationId,organizationLoading,toast]);
 
  useEffect(()=>{load()},[load]);
+
  useEffect(()=>{
-  if(!user)return;
-  const ch=supabase.channel('lm_despesas_previstas_changes')
-   .on('postgres_changes',{event:'*',schema:'public',table:'lm_despesas_previstas',filter:`user_id=eq.${user.id}`},load).subscribe();
+  if(!user?.id||!organizationId||organizationLoading)return;
+  const ch=supabase.channel(`lm_despesas_previstas_${organizationId}`)
+   .on('postgres_changes',{event:'*',schema:'public',table:'lm_despesas_previstas',filter:`organizacao_id=eq.${organizationId}`},()=>load())
+   .subscribe();
   return()=>supabase.removeChannel(ch);
- },[user,load]);
+ },[user?.id,organizationId,organizationLoading,load]);
 
  const filtered=useMemo(()=>{
   const q=search.trim().toLowerCase();
@@ -109,12 +94,13 @@ export default function LancamentoDespesaPrevista(){
   }else{setEditing(null);setForm(initial())}
   setOpen(true);
  };
-
- const close=()=>{
-  setOpen(false);setEditing(null);setForm(initial());
- };
+ const close=()=>{setOpen(false);setEditing(null);setForm(initial())};
 
  const save=async()=>{
+  if(!user?.id||!organizationId){
+   toast({title:'Organização não selecionada',description:'Selecione uma organização antes de salvar.',variant:'destructive'});
+   return;
+  }
   const valor=moneyValue(form.valor);
   if(!form.data_compra||!form.descricao||!form.data_vencimento||valor<=0){
    toast({title:'Campos obrigatórios',description:'Preencha data do registro, descrição, vencimento e valor.',variant:'destructive'});
@@ -122,6 +108,7 @@ export default function LancamentoDespesaPrevista(){
   }
   const payload={
    user_id:user.id,
+   organizacao_id:organizationId,
    data_compra:form.data_compra,
    descricao:form.descricao,
    data_vencimento:form.data_vencimento,
@@ -133,35 +120,36 @@ export default function LancamentoDespesaPrevista(){
   };
   try{
    const q=editing
-    ?supabase.from('lm_despesas_previstas').update(payload).eq('id',editing.id).eq('user_id',user.id)
+    ?supabase.from('lm_despesas_previstas').update(payload).eq('id',editing.id).eq('organizacao_id',organizationId)
     :supabase.from('lm_despesas_previstas').insert(payload);
    const{error}=await q;
    if(error)throw error;
    toast({title:'Sucesso',description:editing?'Despesa prevista atualizada.':'Despesa prevista cadastrada.'});
-   close();load();
+   close();await load();
   }catch(e){
    toast({title:'Erro ao salvar',description:e.message||'Não foi possível salvar.',variant:'destructive'});
   }
  };
 
  const remove=async()=>{
-  if(!deleteItem)return;
+  if(!deleteItem||!organizationId)return;
   try{
-   const{error}=await supabase.from('lm_despesas_previstas').delete().eq('id',deleteItem.id).eq('user_id',user.id);
+   const{error}=await supabase.from('lm_despesas_previstas').delete().eq('id',deleteItem.id).eq('organizacao_id',organizationId);
    if(error)throw error;
    toast({title:'Removido',description:'Despesa prevista excluída.'});
-   setDeleteItem(null);load();
+   setDeleteItem(null);await load();
   }catch(e){
    toast({title:'Erro ao excluir',description:e.message||'Não foi possível excluir.',variant:'destructive'});
   }
  };
 
  const toggleStatus=async item=>{
-  const novo=String(item.status||'').toUpperCase()==='PAGO'?'PENDENTE':'PAGO';
+  if(!organizationId)return;
+  const status=String(item.status||'').toUpperCase()==='PAGO'?'PENDENTE':'PAGO';
   try{
-   const{error}=await supabase.from('lm_despesas_previstas').update({status:novo}).eq('id',item.id).eq('user_id',user.id);
+   const{error}=await supabase.from('lm_despesas_previstas').update({status}).eq('id',item.id).eq('organizacao_id',organizationId);
    if(error)throw error;
-   load();
+   await load();
   }catch(e){
    toast({title:'Erro',description:e.message||'Não foi possível atualizar o status.',variant:'destructive'});
   }
@@ -175,7 +163,7 @@ export default function LancamentoDespesaPrevista(){
      <h1 className="mt-1 text-2xl font-bold">Despesas Previstas</h1>
      <p className="text-sm text-muted-foreground">Gerencie contas a pagar.</p>
     </div>
-    <Button onClick={()=>openForm()} className="text-slate-950" style={{background:C}}>
+    <Button onClick={()=>openForm()} className="text-slate-950" style={{background:C}} disabled={!organizationId||organizationLoading}>
      <Plus className="mr-2 h-4 w-4"/>Nova Despesa
     </Button>
    </div>
@@ -204,7 +192,8 @@ export default function LancamentoDespesaPrevista(){
        <TableHead>Pagamento</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Valor</TableHead><TableHead className="text-right">Ações</TableHead>
       </TableRow></TableHeader>
       <TableBody>
-       {loading?<TableRow><TableCell colSpan={7} className="py-12 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin" style={{color:C}}/></TableCell></TableRow>
+       {loading||organizationLoading?<TableRow><TableCell colSpan={7} className="py-12 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin" style={{color:C}}/></TableCell></TableRow>
+       :!organizationId?<TableRow><TableCell colSpan={7} className="py-12 text-center text-muted-foreground">Selecione uma organização para visualizar os registros.</TableCell></TableRow>
        :!filtered.length?<TableRow><TableCell colSpan={7} className="py-12 text-center text-muted-foreground">Nenhuma despesa prevista encontrada.</TableCell></TableRow>
        :filtered.map(x=>{
         const pago=String(x.status||'').toUpperCase()==='PAGO';
@@ -224,7 +213,7 @@ export default function LancamentoDespesaPrevista(){
       </TableBody>
      </Table>
     </div>
-    {!loading&&filtered.length>0&&<div className="border-t border-border px-4 py-3 text-sm text-muted-foreground">{filtered.length} registro(s) • {pagos} pago(s) • {pendentes} pendente(s)</div>}
+    {!loading&&!organizationLoading&&filtered.length>0&&<div className="border-t border-border px-4 py-3 text-sm text-muted-foreground">{filtered.length} registro(s) • {pagos} pago(s) • {pendentes} pendente(s)</div>}
    </CardContent></Card>
 
    <Dialog open={open} onOpenChange={v=>v?setOpen(true):close()}>
@@ -309,3 +298,4 @@ export default function LancamentoDespesaPrevista(){
   </motion.div>
  );
 }
+
