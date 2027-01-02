@@ -62,7 +62,6 @@ export default function LancamentoMetas(){
    setLoading(false);
    return;
   }
-
   setLoading(true);
   try{
    const{data,error}=await supabase
@@ -70,7 +69,6 @@ export default function LancamentoMetas(){
     .select('*')
     .eq('organizacao_id',organizationId)
     .order('data_inicio',{ascending:false});
-
    if(error)throw error;
    if(mounted.current)setMetas(data||[]);
   }catch(e){
@@ -87,9 +85,7 @@ export default function LancamentoMetas(){
  useEffect(()=>{
   mounted.current=true;
   fetchData();
-
   if(!organizationId)return;
-
   const channel=supabase.channel(`lm_metas_${organizationId}`)
    .on('postgres_changes',{
     event:'*',
@@ -98,7 +94,6 @@ export default function LancamentoMetas(){
     filter:`organizacao_id=eq.${organizationId}`
    },fetchData)
    .subscribe();
-
   return()=>{
    mounted.current=false;
    supabase.removeChannel(channel);
@@ -112,7 +107,6 @@ export default function LancamentoMetas(){
 
  const filtered=useMemo(()=>metas.filter(x=>{
   const texto=`${x.descricao||''} ${x.status||''}`.toLowerCase();
-
   return(
    (year==='all'||String(dateYear(x.data_inicio))===year)&&
    (month==='all'||String(dateMonth(x.data_inicio))===month)&&
@@ -150,27 +144,22 @@ export default function LancamentoMetas(){
 
  const save=async e=>{
   e.preventDefault();
-
   if(!user||!organizationId){
    toast({title:'Atenção',description:'Selecione uma organização antes de salvar.',variant:'destructive'});
    return;
   }
-
   if(!form.data_inicio||!form.data_fim||!form.descricao.trim()||form.valor_meta===''){
    toast({title:'Atenção',description:'Preencha período, descrição e valor da meta.',variant:'destructive'});
    return;
   }
-
   if(form.data_fim<form.data_inicio){
    toast({title:'Período inválido',description:'A data final não pode ser anterior à data inicial.',variant:'destructive'});
    return;
   }
-
   if(Number(form.valor_meta)<0||Number(form.valor_atingido||0)<0){
    toast({title:'Valor inválido',description:'Os valores não podem ser negativos.',variant:'destructive'});
    return;
   }
-
   try{
    const payload={
     user_id:user.id,
@@ -182,17 +171,14 @@ export default function LancamentoMetas(){
     valor_atingido:Number(form.valor_atingido||0),
     status:form.status
    };
-
    const q=current
     ?supabase.from('lm_lancamentos_metas')
       .update(payload)
       .eq('id',current.id)
       .eq('organizacao_id',organizationId)
     :supabase.from('lm_lancamentos_metas').insert(payload);
-
    const{error}=await q;
    if(error)throw error;
-
    toast({title:'Sucesso',description:current?'Meta atualizada.':'Meta cadastrada.'});
    await fetchData();
   }catch(e){
@@ -202,16 +188,13 @@ export default function LancamentoMetas(){
 
  const remove=async()=>{
   if(!deleteId||!organizationId)return;
-
   try{
    const{error}=await supabase
     .from('lm_lancamentos_metas')
     .delete()
     .eq('id',deleteId)
     .eq('organizacao_id',organizationId);
-
    if(error)throw error;
-
    toast({title:'Removida',description:'Meta excluída com sucesso.'});
    setDeleteId(null);
    await fetchData();
@@ -228,7 +211,6 @@ export default function LancamentoMetas(){
 
  return(
   <motion.div initial={{opacity:0,y:20}} animate={{opacity:1,y:0}} className="space-y-5">
-
    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
     <div>
      <p className="text-xs font-semibold uppercase tracking-[.2em]" style={{color:C}}>LM Impressões</p>
@@ -297,7 +279,7 @@ export default function LancamentoMetas(){
        </TableHeader>
        <TableBody>
         {loading?
-         <TableRow><TableCell colSpan={7} className="py-12 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin" style={{color:C}/></TableCell></TableRow>
+         <TableRow><TableCell colSpan={7} className="py-12 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin" style={{color:C}}/></TableCell></TableRow>
         :!organizationId?
          <TableRow><TableCell colSpan={7} className="py-12 text-center text-muted-foreground">Selecione uma organização.</TableCell></TableRow>
         :!filtered.length?
@@ -305,7 +287,6 @@ export default function LancamentoMetas(){
         :filtered.map(x=>{
          const percentual=x.valor_meta>0?Math.round(Number(x.valor_atingido||0)/Number(x.valor_meta)*100):0;
          const atingida=x.status==='atingida';
-
          return(
           <TableRow key={x.id} className="hover:bg-muted/40">
            <TableCell className="font-medium">
