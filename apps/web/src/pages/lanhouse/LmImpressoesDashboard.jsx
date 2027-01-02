@@ -19,14 +19,12 @@ import LancamentoFolhas from'@/components/lanhouse/lancamentos/LancamentoFolhas'
 import LancamentoDespesaPrevista from'@/components/lanhouse/lancamentos/LancamentoDespesaPrevista';
 import LancamentoClientesDebito from'@/components/lanhouse/lancamentos/LancamentoClientesDebito';
 import LancamentoDizimosOfertas from'@/components/lanhouse/lancamentos/LancamentoDizimosOfertas';
-import LancamentoMetas from'@/components/lanhouse/lancamentos/LancamentoMetas';
 import LancamentoCustos from'@/components/lanhouse/lancamentos/LancamentoCustos';
 import ContasMesLM from'@/components/lanhouse/relatorios/ContasMesLM';
 import ConsultaPedidos from'@/components/lanhouse/consultas/ConsultaPedidos';
 import RelatorioServicos from'@/components/lanhouse/relatorios/RelatorioServicos';
 import RelatorioDespesas from'@/components/lanhouse/relatorios/RelatorioDespesas';
 import RelatorioClientesDebito from'@/components/lanhouse/relatorios/RelatorioClientesDebito';
-import RelatorioDespesasPrevistas from'@/components/lanhouse/relatorios/RelatorioDespesasPrevistas';
 import ControleFolhas from'@/components/lanhouse/relatorios/ControleFolhas';
 import RelatorioCustosPorTipo from'@/components/lanhouse/relatorios/RelatorioCustosPorTipo';
 import RelatorioLucroMensal from'@/components/lanhouse/relatorios/RelatorioLucroMensal';
@@ -80,7 +78,6 @@ export default function LmImpressoesDashboard(){
       <Route path="lancamentos/despesas-previstas" element={<LancamentoDespesaPrevista/>}/>
       <Route path="lancamentos/clientes-debito" element={<LancamentoClientesDebito/>}/>
       <Route path="lancamentos/dizimos-ofertas" element={<LancamentoDizimosOfertas/>}/>
-      <Route path="lancamentos/metas" element={<LancamentoMetas/>}/>
       <Route path="custos/lancamentos" element={<LancamentoCustos/>}/>
       <Route path="custos/controle" element={<ControleFolhas/>}/>
       <Route path="custos/relatorio-custos" element={<RelatorioCustosPorTipo/>}/>
@@ -89,7 +86,6 @@ export default function LmImpressoesDashboard(){
       <Route path="pedidos/consulta" element={<ConsultaPedidos/>}/>
       <Route path="relatorios/servicos" element={<RelatorioServicos/>}/>
       <Route path="relatorios/despesas" element={<RelatorioDespesas/>}/>
-      <Route path="relatorios/despesas-previstas" element={<RelatorioDespesasPrevistas/>}/>
       <Route path="relatorios/clientes-debito" element={<RelatorioClientesDebito/>}/>
       <Route path="estoques/inicial" element={<EstoqueInicial/>}/>
       <Route path="estoques/controle" element={<ControleEstoque/>}/>
