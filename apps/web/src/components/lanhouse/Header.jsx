@@ -1,3 +1,4 @@
+
 import React,{useEffect,useState}from'react';
 import{Link,useNavigate}from'react-router-dom';
 import{Menu,Home,Bell,ChevronLeft,Search,X,LogOut,CalendarClock,Package,Users,ClipboardList}from'lucide-react';
@@ -27,7 +28,6 @@ const Header=({toggleSidebar,isSidebarOpen})=>{
  const[notificationsOpen,setNotificationsOpen]=useState(false);
 
  const iconButton='text-muted-foreground hover:text-[hsl(var(--neon-lanhouse))] hover:bg-[hsl(var(--neon-lanhouse)/.10)]';
-
  const handleLogout=async()=>{await signOut();navigate('/login')};
 
  useEffect(()=>{
@@ -54,7 +54,7 @@ const Header=({toggleSidebar,isSidebarOpen})=>{
      ...(clients.data||[]).map(item=>({id:`cliente-${item.id}`,title:item.nome,type:'Cliente',icon:Users,route:`${BASE}/cadastros/clientes`})),
      ...(services.data||[]).map(item=>({id:`servico-${item.id}`,title:item.servico,subtitle:money(item.valor),type:'Serviço',icon:ClipboardList,route:`${BASE}/cadastros/servicos`})),
      ...(supplies.data||[]).map(item=>({id:`insumo-${item.id}`,title:item.nome,subtitle:item.unidade||'',type:'Insumo',icon:Package,route:`${BASE}/cadastros/insumos`})),
-     ...(bills.data||[]).map(item=>({id:`despesa-${item.id}`,title:item.descricao,subtitle:money(item.valor),type:'Conta prevista',icon:CalendarClock,route:`${BASE}/relatorios/despesas-previstas`})),
+     ...(bills.data||[]).map(item=>({id:`despesa-${item.id}`,title:item.descricao,subtitle:money(item.valor),type:'Conta prevista',icon:CalendarClock,route:`${BASE}/despesas-previstas-mes`})),
      ...(orders.data||[]).map(item=>({id:`pedido-${item.id}`,title:`Pedido ${String(item.id).slice(0,8)}`,subtitle:item.status||'Sem status',type:'Pedido',icon:ClipboardList,route:`${BASE}/pedidos/consulta`}))
     ]);
    }catch(error){
@@ -133,3 +133,4 @@ const Header=({toggleSidebar,isSidebarOpen})=>{
 };
 
 export default Header;
+
