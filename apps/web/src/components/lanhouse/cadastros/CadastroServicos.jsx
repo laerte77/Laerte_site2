@@ -54,7 +54,7 @@ export default function CadastroServicos(){
    :await supabase.from('lm_servicos').insert(payload);
   if(q.error)return toast({title:'Erro ao salvar',description:q.error.message,variant:'destructive'});
   toast({title:'Sucesso',description:editId?'Serviço atualizado.':'Serviço cadastrado.'});
-  closeForm();await load();
+  await load();
  };
 
  const remove=async id=>{
