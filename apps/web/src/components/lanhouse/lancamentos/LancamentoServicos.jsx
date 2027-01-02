@@ -123,7 +123,6 @@ export default function LancamentoServicos(){
   if(saving)return;
   setAddOpen(false);setEditingId(null);setFormData({...initial,data:todaySP()});setFolhasConsumo([]);setOriginalFolhas([]);
  };
- const resetAfterSave=()=>{setEditingId(null);setFormData({...initial,data:todaySP()});setFolhasConsumo([]);setOriginalFolhas([])};
 
  const validate=()=>{
   if(!selectedServico?.usa_folha)return{ok:true};
@@ -263,7 +262,6 @@ export default function LancamentoServicos(){
      :{title:'Sucesso',description:editingId?'Serviço atualizado.':'Serviço registrado.'});
     await refresh();
    }
-   resetAfterSave();setAddOpen(false);
   }catch(e){
    console.error('Falha ao salvar lançamento de serviço:',e);
    toast({title:'Erro ao salvar',description:e.message||'Não foi possível salvar o serviço.',variant:'destructive'});
