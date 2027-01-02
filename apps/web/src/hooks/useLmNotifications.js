@@ -7,6 +7,7 @@ import {useEstoqueCalculation} from '@/hooks/useEstoqueCalculation';
 const dateOnly=value=>{if(!value)return null;const[y,m,d]=String(value).slice(0,10).split('-').map(Number);return new Date(y,m-1,d)};
 const dateKey=value=>String(value||'').slice(0,10);
 const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
+const todaySP=()=>{const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const get=type=>parts.find(p=>p.type===type)?.value;return new Date(Number(get('year')),Number(get('month'))-1,Number(get('day')))};
 const daysBetween=(date,today)=>{const parsed=dateOnly(date);return parsed?Math.round((parsed-today)/86400000):null};
 
 export function useLmNotifications(){
@@ -34,14 +35,12 @@ export function useLmNotifications(){
    for(const result of[accountsRes,launchesRes,manualDebtsRes,serviceDebtsRes,receiptsRes,ordersRes])if(result.error)throw result.error;
    if(requestId!==requestRef.current)return;
    const accounts=accountsRes.data||[],launches=launchesRes.data||[],manualDebts=manualDebtsRes.data||[],serviceDebts=serviceDebtsRes.data||[],receipts=receiptsRes.data||[],orders=ordersRes.data||[];
-   const today=new Date();today.setHours(0,0,0,0);
-   const alerts=[];
+   const today=todaySP(),alerts=[];
 
-   // 1. CONTAS PREVISTAS
    accounts.forEach(account=>{
-    const isInstallment=account.forma_pagamento==='CARTÃO DE CRÉDITO'&&Number(account.parcelas)>1;
+    const installment=account.forma_pagamento==='CARTÃO DE CRÉDITO'&&Number(account.parcelas)>1;
     const items=[];
-    if(isInstallment){
+    if(installment){
      const statuses=account.status&&typeof account.status==='object'?account.status:{};
      for(let i=0;i<Number(account.parcelas);i++){
       const due=dateOnly(account.data_vencimento);if(!due)continue;
@@ -67,20 +66,18 @@ export function useLmNotifications(){
     });
    });
 
-   // 2. DÉBITOS DE CLIENTES
    const allDebts=[
     ...manualDebts.map(item=>({...item,origin:'manual',clientName:item.cliente,serviceName:item.servico,originId:item.id})),
     ...serviceDebts.map(item=>({...item,origin:'service',clientName:item.lm_clientes?.nome||item.cliente||'Cliente',serviceName:item.lm_servicos?.servico||'Serviço',originId:item.id}))
    ];
    allDebts.forEach(debt=>{
     const received=receipts.filter(receipt=>debt.origin==='service'?receipt.lanc_servico_id===debt.originId:receipt.debito_id===debt.originId).reduce((sum,receipt)=>sum+Number(receipt.valor||0),0);
-    const total=Number(debt.valor||0),balance=Math.max(0,total-received);
+    const balance=Math.max(0,Number(debt.valor||0)-received);
     if(balance<=0.009)return;
     const days=daysBetween(debt.data,today);
     alerts.push({id:`debito-${debt.origin}-${debt.originId}`,type:'debito',title:received>0?'Cliente com pagamento parcial':'Cliente com débito',description:debt.clientName,message:`${debt.serviceName} • Saldo pendente${days!==null&&days>0?` • ${days} dia(s)`:''}`,value:balance,priority:'media',route:'/lm-impressoes/dashboard/lancamentos/clientes-debito'});
    });
 
-   // 3. PEDIDOS
    orders.forEach(order=>{
     const status=normalize(order.status);
     if(status==='ENTREGUE'||order.sem_data_prevista)return;
@@ -92,7 +89,6 @@ export function useLmNotifications(){
     if(title)alerts.push({id:`pedido-${order.id}`,type:'pedido',title,description:order.lm_clientes?.nome||`Pedido ${String(order.id).slice(0,8)}`,message,priority:days<=0?'alta':'media',route:'/lm-impressoes/dashboard/pedidos/consulta'});
    });
 
-   // 4. ESTOQUE
    Object.values(stockData||{}).forEach(item=>{
     const minimum=Number(item.estoque_minimo),current=Number(item.estoqueAtual);
     if(item.estoque_minimo===null||item.estoque_minimo===undefined||!Number.isFinite(minimum)||!Number.isFinite(current)||current>minimum)return;
@@ -116,9 +112,9 @@ export function useLmNotifications(){
 
  useEffect(()=>{
   if(organizationLoading||!user?.id||!organizationId)return;
-  const channel=supabase.channel(`lm-notifications-${user.id}-${organizationId}`);
+  const channel=supabase.channel(`lm-notifications-${organizationId}`);
   ['lm_despesas_previstas','lm_lanc_despesas','lm_clientes_debito','lm_lanc_servicos','lm_recebimentos','lm_pedidos'].forEach(table=>{
-   channel.on('postgres_changes',{event:'*',schema:'public',table,filter:`user_id=eq.${user.id}`},refresh);
+   channel.on('postgres_changes',{event:'*',schema:'public',table,filter:`organizacao_id=eq.${organizationId}`},refresh);
   });
   channel.subscribe();
   return()=>{requestRef.current++;supabase.removeChannel(channel)};
@@ -126,4 +122,3 @@ export function useLmNotifications(){
 
  return{notifications,loading:loading||stockLoading||organizationLoading,count:notifications.length,refresh};
 }
-
