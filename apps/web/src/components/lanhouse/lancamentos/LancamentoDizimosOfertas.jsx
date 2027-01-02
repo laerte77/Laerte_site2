@@ -1,6 +1,6 @@
 import React,{useState,useEffect,useCallback,useMemo,useRef}from'react';
+import{motion}from'framer-motion';
 import{Plus,Edit,Trash2,Search,Download,RotateCcw,DollarSign}from'lucide-react';
-import{getMonth,getYear}from'date-fns';
 import{Button}from'@/components/ui/button';
 import{Input}from'@/components/ui/input';
 import{Label}from'@/components/ui/label';
@@ -32,8 +32,8 @@ export default function LancamentoDizimosOfertas(){
  const[lancamentos,setLancamentos]=useState([]);
  const[loading,setLoading]=useState(true);
  const[search,setSearch]=useState('');
- const[month,setMonth]=useState(String(new Date().toLocaleString('en-US',{timeZone:'America/Sao_Paulo',month:'numeric'})-1));
- const[year,setYear]=useState(String(Number(hojeSP().slice(0,4))));
+ const[month,setMonth]=useState(String(Number(hojeSP().slice(5,7))-1));
+ const[year,setYear]=useState(hojeSP().slice(0,4));
  const[dialogOpen,setDialogOpen]=useState(false);
  const[exportOpen,setExportOpen]=useState(false);
  const[current,setCurrent]=useState(null);
@@ -58,7 +58,8 @@ export default function LancamentoDizimosOfertas(){
   mounted.current=true;
   fetchData();
   if(!user?.id||!organizationId||organizationLoading)return;
-  const ch=supabase.channel('lm_dizimos_ofertas_'+organizationId).on('postgres_changes',{event:'*',schema:'public',table:'lm_dizimos_ofertas',filter:'organizacao_id=eq.'+organizationId},fetchData).subscribe();
+  const ch=supabase.channel('lm_dizimos_ofertas_'+organizationId)
+   .on('postgres_changes',{event:'*',schema:'public',table:'lm_dizimos_ofertas',filter:'organizacao_id=eq.'+organizationId},fetchData).subscribe();
   return()=>{mounted.current=false;supabase.removeChannel(ch)};
  },[user?.id,organizationId,organizationLoading,fetchData]);
 
@@ -83,7 +84,9 @@ export default function LancamentoDizimosOfertas(){
  };
 
  const closeDialog=()=>{
-  setDialogOpen(false);setCurrent(null);setForm({...initial,data:hojeSP()});
+  setDialogOpen(false);
+  setCurrent(null);
+  setForm({...initial,data:hojeSP()});
  };
 
  const save=async e=>{
@@ -100,7 +103,6 @@ export default function LancamentoDizimosOfertas(){
    const{error}=await q;
    if(error)throw error;
    toast({title:'Sucesso',description:current?'Lançamento atualizado.':'Lançamento registrado.'});
-   closeDialog();
    await fetchData();
   }catch(e){toast({title:'Erro ao salvar',description:e.message||'Não foi possível salvar.',variant:'destructive'})}
  };
@@ -162,7 +164,7 @@ export default function LancamentoDizimosOfertas(){
    </Dialog>
 
    <Dialog open={dialogOpen} onOpenChange={o=>o?setDialogOpen(true):closeDialog()}>
-    <DialogContent className="border-border bg-card sm:max-w-[500px]">
+    <DialogContent className="border-border bg-card sm:max-w-[500px]" onInteractOutside={e=>e.preventDefault()}>
      <DialogHeader><DialogTitle style={{color:C}}>{current?'Editar':'Novo'} Lançamento</DialogTitle></DialogHeader>
      <form onSubmit={save} className="space-y-5 py-3">
       <div className="grid grid-cols-2 gap-4">
@@ -191,4 +193,3 @@ export default function LancamentoDizimosOfertas(){
   </motion.div>
  );
 }
-
