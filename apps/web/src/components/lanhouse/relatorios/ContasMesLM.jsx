@@ -21,7 +21,8 @@ const normalize=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
 const todaySP=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));return`${p.year}-${p.month}-${p.day}`};
 
 export default function ContasMesLM(){
- const{user}=useAuth();
+ const{user,activeOrganization}=useAuth();
+ const organizationId=activeOrganization?.id;
  const now=new Date();
  const[m,setM]=useState(now.getMonth()+1),[y,setY]=useState(now.getFullYear());
  const[cat,setCat]=useState('Todas'),[status,setStatus]=useState('Todos');
@@ -30,8 +31,16 @@ export default function ContasMesLM(){
  const[comparison,setComparison]=useState({previstoAnterior:0,gastoRealAnterior:0,gastoRealAtual:0});
 
  const fetchData=useCallback(async()=>{
-  if(!user){setData([]);setLoading(false);return}
-  setLoading(true);setError(null);
+  if(!user||!organizationId){
+   setData([]);
+   setComparison({previstoAnterior:0,gastoRealAnterior:0,gastoRealAtual:0});
+   setLoading(false);
+   return;
+  }
+
+  setLoading(true);
+  setError(null);
+
   try{
    const selectedDate=new Date(y,m-1,1),previousDate=new Date(y,m-2,1);
    const start=format(new Date(y,m-1,1),'yyyy-MM-dd');
@@ -40,11 +49,11 @@ export default function ContasMesLM(){
    const previousEnd=format(new Date(y,m-1,0),'yyyy-MM-dd');
 
    const[pRes,rRes,prevRes,realCurrent,realPrevious]=await Promise.all([
-    supabase.from('lm_despesas_previstas').select('*').eq('user_id',user.id).gte('data_vencimento',start).lte('data_vencimento',end),
-    supabase.from('lm_lanc_despesas').select('*,lm_despesas(despesa)').eq('user_id',user.id).gte('data',start).lte('data',end),
-    supabase.from('lm_despesas_previstas').select('valor').eq('user_id',user.id).gte('data_vencimento',previousStart).lte('data_vencimento',previousEnd),
-    calculateGastoReal(user.id,selectedDate,'lanhouse'),
-    calculateGastoReal(user.id,previousDate,'lanhouse')
+    supabase.from('lm_despesas_previstas').select('*').eq('organizacao_id',organizationId).gte('data_vencimento',start).lte('data_vencimento',end),
+    supabase.from('lm_lanc_despesas').select('*,lm_despesas(despesa)').eq('organizacao_id',organizationId).gte('data',start).lte('data',end),
+    supabase.from('lm_despesas_previstas').select('valor').eq('organizacao_id',organizationId).gte('data_vencimento',previousStart).lte('data_vencimento',previousEnd),
+    calculateGastoReal(user.id,selectedDate,'lanhouse',null,organizationId),
+    calculateGastoReal(user.id,previousDate,'lanhouse',null,organizationId)
    ]);
 
    for(const r of[pRes,rRes,prevRes])if(r.error)throw r.error;
@@ -64,7 +73,6 @@ export default function ContasMesLM(){
     const previsto=Number(x.valor)||0;
     const desc=normalize(x.descricao);
 
-    // Localiza os lançamentos vinculados exclusivamente a esta conta.
     const lancamentosVinculados=launches.filter(z=>
      String(z.despesa_prevista_id||'')===String(x.id)
     );
@@ -73,7 +81,6 @@ export default function ContasMesLM(){
     if(lancamentosVinculados.length){
      reais=lancamentosVinculados;
     }else{
-     // Compatibilidade com lançamentos antigos sem vínculo.
      const contasMesmoNome=contasPorDescricao.get(desc)||[];
      if(contasMesmoNome.length===1){
       reais=launches.filter(z=>
@@ -88,6 +95,7 @@ export default function ContasMesLM(){
 
     const savedStatus=normalize(x.status);
     let st;
+
     if(savedStatus==='pago')st='Pago';
     else if(previsto>0&&real>=previsto)st='Pago';
     else if(real>0)st='Pago Parcialmente';
@@ -95,8 +103,6 @@ export default function ContasMesLM(){
     else if(savedStatus==='atrasado')st='Atrasado';
     else st=dateKey(x.data_vencimento)<today?'Atrasado':'Pendente';
 
-    // Exibe o tipo de folha somente em contas de reposição.
-    // Os nomes são obtidos dos lançamentos vinculados à conta.
     const isReposicaoFolhas=desc.includes('reposicao de folhas');
     const tiposFolhas=isReposicaoFolhas
      ?[...new Set(lancamentosVinculados.map(z=>String(z.tipo_folha||'').trim()).filter(Boolean))]
@@ -130,7 +136,7 @@ export default function ContasMesLM(){
   }finally{
    setLoading(false);
   }
- },[user,m,y]);
+ },[user,organizationId,m,y]);
 
  useEffect(()=>{fetchData()},[fetchData]);
 
@@ -177,7 +183,9 @@ export default function ContasMesLM(){
    atrasado:[AlertCircle,'Atrasado','border-red-500/30 bg-red-500/10 text-red-400'],
    pendente:[Clock,'Pendente','border-yellow-500/30 bg-yellow-500/10 text-yellow-400']
   }[normalize(item.status)]||[Clock,'Pendente','border-yellow-500/30 bg-yellow-500/10 text-yellow-400'];
+
   const Icon=cfg[0];
+
   return(
    <div className="flex flex-col items-center gap-1">
     <Badge variant="outline" className={cfg[2]}>
@@ -206,7 +214,7 @@ export default function ContasMesLM(){
         <p className="text-sm text-muted-foreground">Acompanhamento das despesas e vencimentos.</p>
        </div>
       </div>
-      <Button variant="outline" onClick={fetchData} disabled={loading} className="border-cyan-500/40 text-cyan-400">
+      <Button variant="outline" onClick={fetchData} disabled={loading||!organizationId} className="border-cyan-500/40 text-cyan-400">
        <RefreshCw className={`mr-2 h-4 w-4 ${loading?'animate-spin':''}`}/>
        Atualizar
       </Button>
@@ -397,6 +405,7 @@ export default function ContasMesLM(){
     currentStatus={expense?.status}
     tableName="lm_despesas_previstas"
     recordId={expense?.id}
+    organizationId={organizationId}
    />
   </div>
  );
