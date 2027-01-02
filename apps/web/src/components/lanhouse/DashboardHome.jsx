@@ -9,9 +9,12 @@ import{Select,SelectContent,SelectItem,SelectTrigger,SelectValue}from'@/componen
 import{Button}from'@/components/ui/button';
 import{BarChart,Bar,XAxis,YAxis,CartesianGrid,Tooltip,ResponsiveContainer}from'recharts';
 
+const TZ='America/Sao_Paulo';
+const todaySP=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));return{year:Number(p.year),month:Number(p.month)-1,day:Number(p.day),date:`${p.year}-${p.month}-${p.day}`}};
+const initialDate=todaySP();
 const months=['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
 const monthNames=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-const years=Array.from({length:5},(_,i)=>new Date().getFullYear()-i);
+const years=Array.from({length:5},(_,i)=>initialDate.year-i);
 const fmt=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v||0));
 const keyDate=(y,m,d)=>`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
 const monthIndex=d=>Number(String(d||'').slice(5,7))-1;
@@ -23,8 +26,7 @@ const empty={saldoGeral:0,entradas:0,despesas:0,saldo:0,clientes:0,pedidos:0,deb
 
 export default function DashboardHome(){
  const{user,isAdmin,activeOrganization,organizationLoading}=useAuth();
- const now=new Date();
- const[filters,setFilters]=useState({year:now.getFullYear(),month:now.getMonth()});
+ const[filters,setFilters]=useState({year:initialDate.year,month:initialDate.month});
  const[data,setData]=useState(empty),[loading,setLoading]=useState(true),[refreshing,setRefreshing]=useState(false),[error,setError]=useState(null);
  const requestRef=useRef(0);
  const orgId=activeOrganization?.id;
@@ -41,6 +43,7 @@ export default function DashboardHome(){
    const start=keyDate(year,month==='all'?1:Number(month)+1,1);
    const end=month==='all'?keyDate(year,12,31):keyDate(year,Number(month)+1,new Date(year,Number(month)+1,0).getDate());
    const yearStart=keyDate(year,1,1),yearEnd=keyDate(year,12,31);
+   const today=todaySP().date;
    const org=(table,columns)=>getAccessibleDataQuery(user.id,isAdmin,table,columns,orgId);
    const pages=async factory=>{
     const rows=[],size=1000;let from=0;
@@ -105,7 +108,7 @@ export default function DashboardHome(){
    const alerts=[];
    if(debtClients.size)alerts.push({icon:CreditCard,title:`${debtClients.size} cliente(s) com débito`,description:`Saldo pendente de ${fmt(aReceber)} no histórico.`});
    if(diferenca<0)alerts.push({icon:AlertTriangle,title:'Despesas acima do previsto',description:`Você gastou ${fmt(Math.abs(diferenca))} além do orçamento.`});
-   if(planned.some(p=>norm(p.status)==='PENDENTE'&&p.data_vencimento<keyDate(now.getFullYear(),now.getMonth()+1,now.getDate())))alerts.push({icon:CalendarClock,title:'Despesas previstas pendentes',description:'Existem despesas previstas ainda não resolvidas.'});
+   if(planned.some(p=>norm(p.status)==='PENDENTE'&&p.data_vencimento<today))alerts.push({icon:CalendarClock,title:'Despesas previstas pendentes',description:'Existem despesas previstas ainda não resolvidas.'});
    if(!alerts.length)alerts.push({icon:CheckCircle2,title:'Controle financeiro',description:'Nenhum alerta financeiro relevante identificado neste período.'});
    const result={saldoGeral,entradas,despesas,saldo,clientes:uniqueClients.size,pedidos:ordersPeriod.length,debitos:debtClients.size,aReceber,previstas,realizadas,diferenca,topClientes,topServicos,entradasChart:incomeChart,despesasChart:expenseChart,alertas:alerts};
    dashboardCache.set(cacheKey,{data:result,time:Date.now()});if(id===requestRef.current)setData(result);
@@ -173,3 +176,4 @@ export default function DashboardHome(){
   <NeonCard colorScheme="lanhouse" className="p-5"><h3 className="mb-4 text-lg font-semibold">Atenção do LM Impressões</h3>{alerts.map((a,i)=><div key={i} className="mb-3 flex gap-3 rounded-xl border border-orange-400/15 bg-orange-400/5 p-4"><a.icon className="mt-0.5 h-5 w-5 shrink-0 text-orange-300"/><div><p className="font-semibold">{a.title}</p><p className="mt-1 text-xs text-muted-foreground">{a.description}</p></div></div>)}</NeonCard>
  </div>;
 }
+
