@@ -205,7 +205,7 @@ export default function LancamentoDespesas(){
    const{error}=await q;
    if(error)throw error;
    toast({title:'Sucesso',description:editingId?'Despesa atualizada.':'Despesa registrada.'});
-   closeDialog();await fetchData();
+   await fetchData();
   }catch(e){toast({title:'Erro',description:e.message||'Falha ao salvar.',variant:'destructive'})}
   finally{setSaving(false)}
  };
