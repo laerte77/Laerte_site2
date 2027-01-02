@@ -226,11 +226,11 @@ export default function LancamentoServicos(){
     if(editingId){
      const servicoAnterior=servicosLancados.find(x=>x.id===editingId);
      if(!servicoAnterior||servicoAnterior.organizacao_id!==organizationId)throw new Error('Serviço não localizado na organização ativa.');
-     const{error}=await supabase.from('lm_lanc_servicos').update(payload).eq('id',editingId).eq('user_id',user.id).eq('organizacao_id',organizationId);
+     const{error}=await supabase.from('lm_lanc_servicos').update(payload).eq('id',editingId).eq('organizacao_id',organizationId);
      if(error)throw error;
      try{
       if(recebimentoParaSincronizar){
-       const{error:recUpdateError}=await supabase.from('lm_recebimentos').update({data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento}).eq('id',recebimentoParaSincronizar.id).eq('user_id',user.id).eq('organizacao_id',organizationId);
+       const{error:recUpdateError}=await supabase.from('lm_recebimentos').update({data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento}).eq('id',recebimentoParaSincronizar.id).eq('organizacao_id',organizationId);
        if(recUpdateError)throw recUpdateError;
       }
       if(registrarRecebimentoNaEdicao){
@@ -241,7 +241,7 @@ export default function LancamentoServicos(){
       const{error:rollbackError}=await supabase.from('lm_lanc_servicos').update({
        data:servicoAnterior.data,servico_id:servicoAnterior.servico_id,cliente_id:servicoAnterior.cliente_id,cliente:servicoAnterior.cliente,
        valor:servicoAnterior.valor,status_financeiro:servicoAnterior.status_financeiro,forma_pagamento:servicoAnterior.forma_pagamento,folhas_gastas:servicoAnterior.folhas_gastas
-      }).eq('id',editingId).eq('user_id',user.id).eq('organizacao_id',organizationId);
+      }).eq('id',editingId).eq('organizacao_id',organizationId);
       if(rollbackError)console.error('Falha ao restaurar serviço:',rollbackError);
       throw recError;
      }
@@ -251,7 +251,7 @@ export default function LancamentoServicos(){
      if(formData.status_financeiro==='PAGO'){
       const{error:recError}=await supabase.from('lm_recebimentos').insert({user_id:user.id,organizacao_id:organizationId,lanc_servico_id:novoServico.id,data:formData.data,valor:valorNumerico,forma_pagamento:formData.forma_pagamento});
       if(recError){
-       const{error:rollbackError}=await supabase.from('lm_lanc_servicos').delete().eq('id',novoServico.id).eq('user_id',user.id).eq('organizacao_id',organizationId);
+       const{error:rollbackError}=await supabase.from('lm_lanc_servicos').delete().eq('id',novoServico.id).eq('organizacao_id',organizationId);
        if(rollbackError)console.error('Falha ao remover serviço após erro no recebimento:',rollbackError);
        throw recError;
       }
@@ -276,10 +276,10 @@ export default function LancamentoServicos(){
    if(consultaError)throw consultaError;
    const vinculados=recebimentos||[];
    if(vinculados.length){
-    const{error}=await supabase.from('lm_recebimentos').delete().eq('lanc_servico_id',id).eq('user_id',user.id).eq('organizacao_id',organizationId);
+    const{error}=await supabase.from('lm_recebimentos').delete().eq('lanc_servico_id',id).eq('organizacao_id',organizationId);
     if(error)throw error;
    }
-   const{error:exclusaoServicoError}=await supabase.from('lm_lanc_servicos').delete().eq('id',id).eq('user_id',user.id).eq('organizacao_id',organizationId);
+   const{error:exclusaoServicoError}=await supabase.from('lm_lanc_servicos').delete().eq('id',id).eq('organizacao_id',organizationId);
    if(exclusaoServicoError){
     if(vinculados.length){
      const{error:restauracaoError}=await supabase.from('lm_recebimentos').insert(vinculados);
