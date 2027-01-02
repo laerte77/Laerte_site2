@@ -15,7 +15,10 @@ import{LineChart,Line,PieChart,Pie,Cell,XAxis,YAxis,CartesianGrid,Tooltip,Legend
 const CYAN='#06b6d4',COLORS=['#06b6d4','#ef4444','#f59e0b','#10b981','#8b5cf6','#f97316'];
 const normalize=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
 const monthKey=v=>String(v||'').slice(0,7);
-const currentMonthKey=()=>{const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`};
+const currentMonthKey=()=>{
+ const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'}).formatToParts(new Date()).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));
+ return`${p.year}-${p.month}`;
+};
 const shiftMonth=(key,offset)=>{const[y,m]=key.split('-').map(Number),d=new Date(y,m-1+offset,1);return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`};
 const monthStart=key=>`${key}-01`;
 const monthEnd=key=>{const[y,m]=key.split('-').map(Number),last=new Date(y,m,0).getDate();return`${key}-${String(last).padStart(2,'0')}`};
@@ -101,24 +104,18 @@ export default function RelatorioLucroMensal(){
    const end=monthEnd(selectedMonth);
    const term=expenseSearch.trim();
    const[servicesRes,expensesRes,costsRes,receiptsRes]=await Promise.all([
-    supabase.from('lm_lanc_servicos').select('data,valor,folhas_gastas')
-     .eq('organizacao_id',organizationId).gte('data',start).lte('data',end),
+    supabase.from('lm_lanc_servicos').select('data,valor,folhas_gastas').eq('organizacao_id',organizationId).gte('data',start).lte('data',end),
     (()=>{
-     let q=supabase.from('lm_lanc_despesas')
-      .select(`data,valor,tipo_custo,tipo_lancamento,categoria,lm_despesas${term?'!inner':''}(despesa,categoria)`)
-      .eq('organizacao_id',organizationId).gte('data',start).lte('data',end);
+     let q=supabase.from('lm_lanc_despesas').select(`data,valor,tipo_custo,tipo_lancamento,categoria,lm_despesas${term?'!inner':''}(despesa,categoria)`).eq('organizacao_id',organizationId).gte('data',start).lte('data',end);
      if(term)q=q.ilike('lm_despesas.despesa',`%${term}%`);
      return q;
     })(),
     (()=>{
-     let q=supabase.from('lm_lanc_custos')
-      .select('data_lancamento,custo_total,tipo,tipo_folha,custo_estimado,custo_pendente,custo_origem')
-      .eq('organizacao_id',organizationId).gte('data_lancamento',start).lte('data_lancamento',end);
+     let q=supabase.from('lm_lanc_custos').select('data_lancamento,custo_total,tipo,tipo_folha,custo_estimado,custo_pendente,custo_origem').eq('organizacao_id',organizationId).gte('data_lancamento',start).lte('data_lancamento',end);
      if(term)q=q.ilike('tipo_folha',`%${term}%`);
      return q;
     })(),
-    supabase.from('lm_recebimentos').select('data,valor,lanc_servico_id,debito_id')
-     .eq('organizacao_id',organizationId).gte('data',start).lte('data',end)
+    supabase.from('lm_recebimentos').select('data,valor,lanc_servico_id,debito_id').eq('organizacao_id',organizationId).gte('data',start).lte('data',end)
    ]);
    const erro=[servicesRes,expensesRes,costsRes,receiptsRes].find(x=>x.error)?.error;
    if(erro)throw erro;
@@ -242,3 +239,4 @@ export default function RelatorioLucroMensal(){
   </motion.div>
  );
 }
+
